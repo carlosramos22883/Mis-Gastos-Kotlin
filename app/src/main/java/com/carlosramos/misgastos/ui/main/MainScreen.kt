@@ -176,7 +176,14 @@ fun MainScreen(onCerrarSesion: () -> Unit, viewModel: MainViewModel = hiltViewMo
             }
             composable("tarjetas") { TarjetasScreen(onAbrir = { nav.navigate("tarjeta/$it") }, onNueva = { nav.navigate("tarjeta-form/0") }) }
             composable("tarjeta/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) {
-                TarjetaDetalleScreen(onVolver = { nav.popBackStack() }, onAbrirCompromiso = { nav.navigate("compromiso/$it") }, onEditar = { nav.navigate("tarjeta-form/$it") })
+                TarjetaDetalleScreen(onVolver = { nav.popBackStack() }, onAbrirCompromiso = { nav.navigate("compromiso/$it") }, onEditar = { nav.navigate("tarjeta-form/$it") },
+                    onAbrirCompra = { nav.navigate("compra-cuotas/$it") }, onVerCompras = { nav.navigate("compras-cuotas") })
+            }
+            composable("compras-cuotas") {
+                com.carlosramos.misgastos.ui.tarjetas.ComprasCuotasScreen(onAbrir = { nav.navigate("compra-cuotas/$it") }, onVolver = { nav.popBackStack() })
+            }
+            composable("compra-cuotas/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) {
+                com.carlosramos.misgastos.ui.tarjetas.CompraCuotasScreen(onVolver = { nav.popBackStack() }, onAbrirContacto = { nav.navigate("contacto/$it") }, onAbrirTarjeta = { nav.navigate("tarjeta/$it") })
             }
             composable("cuentas") { CuentasScreen(onAbrir = { nav.navigate("cuenta/$it") }, onNueva = { nav.navigate("cuenta-form/0") }, onVolver = { nav.popBackStack() }) }
             composable("cuenta/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) {
@@ -216,14 +223,20 @@ fun MainScreen(onCerrarSesion: () -> Unit, viewModel: MainViewModel = hiltViewMo
             }
             composable("despensa") {
                 com.carlosramos.misgastos.ui.despensa.DespensaScreen(
-                    onAbrir = { nav.navigate("producto/$it") },
-                    onNuevo = { codigo -> nav.navigate("producto/0" + (codigo?.let { "?codigo=$it" } ?: "")) },
+                    onAbrir = { nav.navigate("articulo/$it") },
+                    onNuevo = { nav.navigate("articulo/0") },
+                    onNuevaOpcion = { codigo -> nav.navigate("producto/0?codigo=$codigo") },
                     onLista = { nav.navigate("compras") },
                     onTiendas = { nav.navigate("tiendas") },
                     onVolver = { nav.popBackStack() }
                 )
             }
-            composable("producto/{id}?codigo={codigo}", arguments = listOf(navArgument("id") { type = NavType.IntType }, navArgument("codigo") { type = NavType.StringType; nullable = true; defaultValue = null })) {
+            composable("articulo/{id}", arguments = conId) {
+                com.carlosramos.misgastos.ui.despensa.ArticuloScreen(onVolver = { nav.popBackStack() }, onOpcion = { nav.navigate("producto/$it") },
+                    onNuevaOpcion = { nav.navigate("producto/0?articulo=$it") })
+            }
+            composable("producto/{id}?codigo={codigo}&articulo={articulo}", arguments = listOf(navArgument("id") { type = NavType.IntType },
+                navArgument("codigo") { type = NavType.StringType; nullable = true; defaultValue = null }, navArgument("articulo") { type = NavType.IntType; defaultValue = 0 })) {
                 com.carlosramos.misgastos.ui.despensa.ProductoScreen(onVolver = { nav.popBackStack() })
             }
             composable("tiendas") { com.carlosramos.misgastos.ui.despensa.TiendasScreen(onVolver = { nav.popBackStack() }) }
@@ -263,6 +276,7 @@ private fun MasScreen(viewModel: MainViewModel, onCerrarSesion: () -> Unit, ir: 
         Seccion("Módulos") {
             listOf(
                 Triple("cuentas", "Cuentas y billeteras", Icons.Default.AccountBalance),
+                Triple("compras-cuotas", "Compras en cuotas", Icons.Default.CreditCard),
                 Triple("contactos", "Contactos y \"nos deben\"", Icons.Default.People),
                 Triple("prestamos", "Préstamos", Icons.Default.RequestQuote),
                 Triple("ingresos", "Ingresos", Icons.Default.Savings),

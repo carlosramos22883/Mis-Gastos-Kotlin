@@ -416,6 +416,11 @@ data class Contacto(
     val pagado: String? = null,
     val pendiente: String? = null,
     @SerializedName("deudas_abiertas") val deudasAbiertas: Int = 0,
+    /** Lo que ya debería haber pagado (en deudas en cuotas, solo las cuotas vencidas). */
+    val vencido: String? = null,
+    /** Lo que pagó de más y dejó para lo próximo que deba (se aplica solo). */
+    @SerializedName("a_favor") val aFavor: String? = null,
+    @SerializedName("pagos_a_favor") val pagosAFavor: List<DeudaPago>? = null,
     val deudas: List<Deuda>? = null
 )
 
@@ -431,14 +436,23 @@ data class Deuda(
     val pagado: String,
     val pendiente: String,
     val estado: String,
+    val vencido: String? = null,
+    /** Si está ligada a una compra de tarjeta en cuotas: su id y cada cuota con su vencimiento. */
+    @SerializedName("compra_en_cuotas_id") val compraEnCuotasId: Int? = null,
+    val cuotas: List<CuotaDeuda>? = null,
     val pagos: List<DeudaPago>
 )
 
+/** estado: pagada | adelantada | parcial | vencida | por_vencer */
+data class CuotaDeuda(val numero: Int, val plazo: Int, val monto: String, val vence: String, val pagado: String, val estado: String)
+
+/** adelanto: se aplicó a las últimas cuotas (de la última hacia atrás). */
 data class DeudaPago(
     val id: Int,
     @SerializedName("user_id") val userId: Int?,
     val fecha: String,
     val monto: String,
+    val adelanto: Boolean = false,
     val destino: String,
     val comentario: String?
 )
@@ -462,15 +476,26 @@ data class DeudaBody(
     @SerializedName("user_id") val userId: Int?
 )
 
-/** destino: efectivo | cuenta:{id} | ninguno · deuda_id: a cuál se aplica (null = de la más antigua a la más reciente) */
+/**
+ * destino: efectivo | cuenta:{id} | ninguno · deuda_id: a cuál se aplica (null = primero lo vencido, de la más antigua a la más reciente)
+ * sobrante (deudas en cuotas): ultimas = adelantar a las últimas cuotas · proximas = a las siguientes
+ */
 data class DeudaPagoBody(
     val monto: String,
     val fecha: String,
     val destino: String,
     @SerializedName("deuda_id") val deudaId: Int?,
     val comentario: String?,
-    @SerializedName("user_id") val userId: Int?
+    @SerializedName("user_id") val userId: Int?,
+    val sobrante: String? = null,
+    /** Repartido a mano: cuánto va a cada deuda (null = automático) */
+    val reparto: List<RepartoPago>? = null,
+    /** Lo que sobra: regalo (se queda en el ingreso) o a_favor (saldo a favor del contacto) */
+    val resto: String? = null
 )
+
+/** adelanto: en una deuda en cuotas, se aplica desde la última */
+data class RepartoPago(@SerializedName("deuda_id") val deudaId: Int, val monto: String, val adelanto: Boolean = false)
 
 data class TipoSimple(val id: Int, val nombre: String)
 
@@ -775,7 +800,10 @@ data class LineaPorFacturar(
     val fecha: String,
     @SerializedName("cuota_numero") val cuotaNumero: Int?,
     val cuotas: Int?,
-    val monto: String
+    val monto: String,
+    /** La cuota contada en el plan del banco (ej. 21 de 36 en una compra registrada a medio plan). */
+    @SerializedName("cuota_plan") val cuotaPlan: Int? = null,
+    val plazo: Int? = null
 )
 
 /** saldoAFavor (≤ 0): el último corte quedó a favor; ya va restado en total. */
@@ -783,7 +811,69 @@ data class PorFacturar(val total: String, val lineas: List<LineaPorFacturar>, @S
 
 data class PeriodoAbierto(val desde: String, val corte: String?)
 
-data class EnCuotas(val movimiento: MovimientoTarjeta, @SerializedName("cuotas_cobradas") val cuotasCobradas: Int)
+data class EnCuotas(
+    val movimiento: MovimientoTarjeta,
+    @SerializedName("cuotas_cobradas") val cuotasCobradas: Int,
+    @SerializedName("cuotas_previas") val cuotasPrevias: Int = 0,
+    val plazo: Int? = null
+)
+
+// ---------- Compras en cuotas ----------
+
+/** estado: pagada | facturada (en un estado de cuenta que aún se debe) | por_facturar */
+data class CuotaCompra(
+    val numero: Int,
+    val monto: String,
+    @SerializedName("fecha_corte") val fechaCorte: String,
+    @SerializedName("fecha_limite") val fechaLimite: String,
+    val estado: String
+)
+
+data class DeudaDeCompra(
+    val id: Int,
+    @SerializedName("contacto_id") val contactoId: Int,
+    val contacto: String,
+    val pagado: String,
+    val pendiente: String,
+    val vencido: String
+)
+
+/** Una compra en cuotas: total, pagado (incluye lo pagado antes de registrarla) y lo que se debe a la tarjeta. */
+data class CompraCuotas(
+    val id: Int,
+    val descripcion: String,
+    val fecha: String,
+    val tarjeta: TarjetaMini,
+    val cuota: String,
+    @SerializedName("cuotas_registradas") val cuotasRegistradas: Int,
+    @SerializedName("cuotas_previas") val cuotasPrevias: Int,
+    val plazo: Int,
+    @SerializedName("plazo_original") val plazoOriginal: Int?,
+    @SerializedName("monto_registrado") val montoRegistrado: String,
+    @SerializedName("monto_original") val montoOriginal: String?,
+    val total: String,
+    @SerializedName("pagado_antes") val pagadoAntes: String,
+    val pagado: String,
+    val debo: String,
+    @SerializedName("facturado_pendiente") val facturadoPendiente: String,
+    @SerializedName("por_facturar") val porFacturar: String,
+    val pagadas: Int,
+    val facturadas: Int,
+    val proxima: CuotaCompra?,
+    val termina: String?,
+    val deuda: DeudaDeCompra?,
+    val cuotas: List<CuotaCompra>? = null
+)
+
+data class TotalesCuotas(val total: String, val pagado: String, val debo: String, @SerializedName("por_facturar") val porFacturar: String, val proximas: String)
+
+data class ComprasCuotas(val totales: TotalesCuotas, val compras: List<CompraCuotas>)
+
+data class PlanCompraBody(
+    @SerializedName("cuotas_previas") val cuotasPrevias: Int,
+    @SerializedName("plazo_original") val plazoOriginal: Int?,
+    @SerializedName("monto_original") val montoOriginal: String?
+)
 
 data class EstadoCuenta(
     val id: Int,

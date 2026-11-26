@@ -53,12 +53,13 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.carlosramos.misgastos.data.remote.dto.Producto
+import com.carlosramos.misgastos.data.remote.dto.Articulo
 import com.carlosramos.misgastos.data.repository.FinanzasRepository
 import com.carlosramos.misgastos.data.repository.Resultado
 import com.carlosramos.misgastos.ui.common.Avatar
 import com.carlosramos.misgastos.ui.common.Cargando
 import com.carlosramos.misgastos.ui.common.ErrorConReintento
+import com.carlosramos.misgastos.ui.common.Formato
 import com.carlosramos.misgastos.ui.common.Escaner
 import com.carlosramos.misgastos.ui.common.Insignia
 import com.carlosramos.misgastos.ui.common.Semantica
@@ -73,7 +74,7 @@ import javax.inject.Inject
 data class DespensaEstado(
     val cargando: Boolean = true,
     val error: String? = null,
-    val productos: List<Producto> = emptyList(),
+    val articulos: List<Articulo> = emptyList(),
     val pestana: String = "todos",
     val faltan: Int = 0,
     val porVencer: Int = 0,
@@ -88,27 +89,27 @@ class DespensaViewModel @Inject constructor(private val repo: FinanzasRepository
 
     fun cargar() = viewModelScope.launch {
         val filtros = when (_estado.value.pestana) { "faltan" -> mapOf("faltan" to "1"); "archivados" -> mapOf("archivados" to "1"); else -> emptyMap() }
-        _estado.value = when (val r = repo.productos(filtros)) {
-            is Resultado.Ok -> _estado.value.copy(cargando = false, error = null, productos = r.datos.data, faltan = r.datos.meta.resumen.faltan, porVencer = r.datos.meta.resumen.porVencer)
+        _estado.value = when (val r = repo.articulos(filtros)) {
+            is Resultado.Ok -> _estado.value.copy(cargando = false, error = null, articulos = r.datos.data, faltan = r.datos.meta.resumen.faltan, porVencer = r.datos.meta.resumen.porVencer)
             is Resultado.Falla -> _estado.value.copy(cargando = false, error = r.mensaje)
         }
     }
 
-    fun pestana(p: String) { _estado.value = _estado.value.copy(pestana = p, cargando = true, productos = emptyList()); cargar() }
+    fun pestana(p: String) { _estado.value = _estado.value.copy(pestana = p, cargando = true, articulos = emptyList()); cargar() }
 
     /** sumar | restar | se_acabo | por_acabarse (valor 1/0) */
-    fun ajustar(p: Producto, accion: String, valor: String? = null) = viewModelScope.launch {
-        _estado.value = _estado.value.copy(enviando = p.id)
-        when (val r = repo.ajustarDespensa(p.id, accion, valor)) {
-            is Resultado.Ok -> _estado.value = _estado.value.copy(enviando = null, productos = _estado.value.productos.map { if (it.id == p.id) it.copy(estado = r.datos.estado) else it })
+    fun ajustar(a: Articulo, accion: String, valor: String? = null) = viewModelScope.launch {
+        _estado.value = _estado.value.copy(enviando = a.id)
+        when (val r = repo.ajustarDespensa(a.id, accion, valor)) {
+            is Resultado.Ok -> _estado.value = _estado.value.copy(enviando = null, articulos = _estado.value.articulos.map { if (it.id == a.id) it.copy(estado = r.datos.estado) else it })
             is Resultado.Falla -> _estado.value = _estado.value.copy(enviando = null, mensaje = r.mensaje)
         }
     }
 
-    /** Al escanear: si el código está en la despensa, su id; si no, null (crearlo con ese código). */
+    /** Al escanear: si el código es de una opción, el id de su artículo; si no, null (crear la opción con ese código). */
     fun buscarCodigo(codigo: String, alEncontrar: (Int?) -> Unit) = viewModelScope.launch {
-        when (val r = repo.productos(mapOf("buscar" to codigo, "archivados" to "0"))) {
-            is Resultado.Ok -> alEncontrar(r.datos.data.firstOrNull { it.codigoBarras == codigo }?.id)
+        when (val r = repo.articulos(mapOf("buscar" to codigo))) {
+            is Resultado.Ok -> alEncontrar(r.datos.data.firstOrNull { a -> a.opciones.any { it.codigoBarras == codigo } }?.id)
             is Resultado.Falla -> _estado.value = _estado.value.copy(mensaje = r.mensaje)
         }
     }
@@ -121,7 +122,8 @@ class DespensaViewModel @Inject constructor(private val repo: FinanzasRepository
 @Composable
 fun DespensaScreen(
     onAbrir: (Int) -> Unit,
-    onNuevo: (String?) -> Unit,
+    onNuevo: () -> Unit,
+    onNuevaOpcion: (String) -> Unit,
     onLista: () -> Unit,
     onTiendas: () -> Unit,
     onVolver: () -> Unit,
@@ -133,8 +135,9 @@ fun DespensaScreen(
     var busqueda by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { viewModel.cargar() }
     LaunchedEffect(estado.mensaje) { estado.mensaje?.let { snackbar.showSnackbar(it); viewModel.mensajeVisto() } }
-    val lista = estado.productos.filter { busqueda.isBlank() || it.nombreCompleto.contains(busqueda.trim(), true) || it.codigoBarras?.contains(busqueda.trim()) == true }
-    val escanear = { Escaner.escanear(contexto, { codigo -> viewModel.buscarCodigo(codigo) { id -> if (id != null) onAbrir(id) else onNuevo(codigo) } }, { viewModel.avisar(it) }) }
+    val b = busqueda.trim()
+    val lista = estado.articulos.filter { a -> b.isBlank() || a.nombre.contains(b, true) || a.opciones.any { it.nombreCompleto.contains(b, true) || it.codigoBarras?.contains(b) == true } }
+    val escanear = { Escaner.escanear(contexto, { codigo -> viewModel.buscarCodigo(codigo) { id -> if (id != null) onAbrir(id) else onNuevaOpcion(codigo) } }, { viewModel.avisar(it) }) }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -150,12 +153,12 @@ fun DespensaScreen(
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
-        floatingActionButton = { FloatingActionButton(onClick = { onNuevo(null) }) { Icon(Icons.Default.Add, contentDescription = "Nuevo producto") } }
+        floatingActionButton = { FloatingActionButton(onClick = onNuevo) { Icon(Icons.Default.Add, contentDescription = "Agregar a la despensa") } }
     ) { relleno ->
         Column(Modifier.padding(relleno).fillMaxSize()) {
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = busqueda, onValueChange = { busqueda = it }, placeholder = { Text("Buscar por producto, marca o código") },
+                    value = busqueda, onValueChange = { busqueda = it }, placeholder = { Text("Buscar (ej. cereal, Zucaritas o el código)") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }, singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -164,21 +167,21 @@ fun DespensaScreen(
                     FilterChip(selected = estado.pestana == "archivados", onClick = { viewModel.pestana("archivados") }, label = { Text("Ya no los compro") })
                 }
                 if (estado.porVencer > 0 && estado.pestana != "archivados") {
-                    Text(if (estado.porVencer == 1) "Un producto vence pronto o ya venció." else "${estado.porVencer} productos vencen pronto o ya vencieron.",
+                    Text(if (estado.porVencer == 1) "Algo vence pronto o ya venció." else "${estado.porVencer} cosas vencen pronto o ya vencieron.",
                         color = Semantica.aviso, style = MaterialTheme.typography.bodySmall)
                 }
             }
             when {
                 estado.cargando -> Cargando()
-                estado.error != null && estado.productos.isEmpty() -> ErrorConReintento(estado.error!!, { viewModel.cargar() })
+                estado.error != null && estado.articulos.isEmpty() -> ErrorConReintento(estado.error!!, { viewModel.cargar() })
                 lista.isEmpty() -> Vacio(when {
-                    busqueda.isNotBlank() -> "Ningún producto coincide con la búsqueda."
+                    busqueda.isNotBlank() -> "Nada coincide con la búsqueda."
                     estado.pestana == "faltan" -> "No falta nada. La despensa está completa."
-                    estado.pestana == "archivados" -> "No hay productos archivados."
-                    else -> "Aún no tienes productos. Agrega lo que compras siempre o escanea su código de barras."
+                    estado.pestana == "archivados" -> "No hay nada archivado."
+                    else -> "Aún no tienes nada en la despensa. Agrega lo que compras (cereal, soda…) y a cada uno las marcas que aceptas."
                 })
                 else -> LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(lista, key = { it.id }) { p -> TarjetaProducto(p, estado.enviando == p.id, { onAbrir(p.id) }, { accion, valor -> viewModel.ajustar(p, accion, valor) }) }
+                    items(lista, key = { it.id }) { a -> TarjetaArticulo(a, estado.enviando == a.id, { onAbrir(a.id) }, { accion, valor -> viewModel.ajustar(a, accion, valor) }) }
                 }
             }
         }
@@ -186,7 +189,7 @@ fun DespensaScreen(
 }
 
 @Composable
-private fun TarjetaProducto(p: Producto, enviando: Boolean, onAbrir: () -> Unit, ajustar: (String, String?) -> Unit) {
+private fun TarjetaArticulo(p: Articulo, enviando: Boolean, onAbrir: () -> Unit, ajustar: (String, String?) -> Unit) {
     val e = p.estado
     Card(Modifier.fillMaxWidth().clickable(onClick = onAbrir)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -195,13 +198,18 @@ private fun TarjetaProducto(p: Producto, enviando: Boolean, onAbrir: () -> Unit,
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(p.nombre, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(listOfNotNull(p.marca, p.presentacion).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Sin marca" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(when (p.opciones.size) { 0 -> "Sin opciones: agrégale las marcas que aceptas"; 1 -> p.opciones[0].nombreOpcion; else -> "${p.opciones.size} opciones · ★ ${p.opciones[0].nombreOpcion}" },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                         if (p.basico) Insignia("Básico", MaterialTheme.colorScheme.primary)
                         if (e?.falta == true) Insignia("Falta · comprar ${e.porComprar}", Semantica.egreso)
                         e?.vencimiento?.let { if (it.aviso) Insignia(it.texto, Semantica.aviso) }
                     }
                 }
+            }
+            p.sugerida?.let { s ->
+                Text("Conviene: " + (if (p.opciones.size > 1) "${s.opcion} en " else "") + "${s.tienda}, ${Formato.dinero(s.precio)}" + (s.porMedida?.let { " ($it)" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall, color = Semantica.ingreso, fontWeight = FontWeight.Medium)
             }
             if (p.activo && e != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -116,6 +116,10 @@ class FinanzasRepository @Inject constructor(
     suspend fun transferir(body: com.carlosramos.misgastos.data.remote.dto.TransferenciaBody) = llamarSinCuerpo { api.crearTransferencia(body) }
     suspend fun eliminarTransferencia(id: Int) = llamarSinCuerpo { api.eliminarTransferencia(id) }
 
+    suspend fun comprasEnCuotas(todas: Boolean) = llamar { api.comprasEnCuotas(if (todas) 1 else null) }.datos()
+    suspend fun compraEnCuotas(id: Int) = llamar { api.compraEnCuotas(id) }.datos()
+    suspend fun planCompra(id: Int, body: com.carlosramos.misgastos.data.remote.dto.PlanCompraBody) = llamar { api.planCompra(id, body) }.datos()
+
     suspend fun tarjetas() = llamar { api.tarjetas() }.datos()
     suspend fun tarjeta(id: Int) = llamar { api.tarjeta(id) }.datos()
     suspend fun guardarMovimientoTarjeta(tarjetaId: Int, id: Int?, body: com.carlosramos.misgastos.data.remote.dto.MovimientoTarjetaBody) =
@@ -248,8 +252,18 @@ class FinanzasRepository @Inject constructor(
 
     // ----- Despensa, tiendas y compras -----
 
-    suspend fun productos(filtros: Map<String, String> = emptyMap()) = llamar { despensaApi.productos(filtros) }
-    /** Al escanear: el producto del hogar con ese código, o Falla con código 404 (crearlo). */
+    suspend fun articulos(filtros: Map<String, String> = emptyMap()) = llamar { despensaApi.articulos(filtros) }
+    suspend fun articulo(id: Int) = llamar { despensaApi.articulo(id) }.datos()
+    suspend fun guardarArticulo(id: Int?, body: com.carlosramos.misgastos.data.remote.dto.ArticuloBody) =
+        llamar { if (id == null) despensaApi.crearArticulo(body) else despensaApi.editarArticulo(id, body) }.datos()
+    /** Ok(true) si se borró, Ok(false) si se archivó (tenía historial). */
+    suspend fun eliminarArticulo(id: Int): Resultado<Boolean> = when (val r = llamar { despensaApi.eliminarArticulo(id) }) {
+        is Resultado.Ok -> Resultado.Ok(r.datos.eliminado)
+        is Resultado.Falla -> r
+    }
+    /** El orden de preferencia de sus opciones (ids, la favorita primero). */
+    suspend fun ordenarOpciones(id: Int, ids: List<Int>) = llamar { despensaApi.ordenar(id, com.carlosramos.misgastos.data.remote.dto.OrdenBody(ids)) }.datos()
+    /** Al escanear: la opción del hogar con ese código (con su artículo), o Falla con código 404 (crearla). */
     suspend fun productoPorCodigo(codigo: String) = llamar { despensaApi.productoPorCodigo(codigo) }.datos()
     suspend fun producto(id: Int) = llamar { despensaApi.producto(id) }.datos()
     suspend fun guardarProducto(id: Int?, body: com.carlosramos.misgastos.data.remote.dto.ProductoBody) =

@@ -287,7 +287,7 @@ class TarjetaDetalleViewModel @Inject constructor(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TarjetaDetalleScreen(onVolver: () -> Unit, onAbrirCompromiso: (Int) -> Unit, onEditar: (Int) -> Unit, viewModel: TarjetaDetalleViewModel = hiltViewModel()) {
+fun TarjetaDetalleScreen(onVolver: () -> Unit, onAbrirCompromiso: (Int) -> Unit, onEditar: (Int) -> Unit, onAbrirCompra: (Int) -> Unit = {}, onVerCompras: () -> Unit = {}, viewModel: TarjetaDetalleViewModel = hiltViewModel()) {
     val estado by viewModel.estado.collectAsStateWithLifecycle()
     val form by viewModel.form.collectAsStateWithLifecycle()
     val cargo by viewModel.cargo.collectAsStateWithLifecycle()
@@ -345,7 +345,7 @@ fun TarjetaDetalleScreen(onVolver: () -> Unit, onAbrirCompromiso: (Int) -> Unit,
                             Text("Incluye el saldo a favor del corte anterior (${Formato.dinero(-it)}).", style = MaterialTheme.typography.bodySmall, color = Semantica.ingreso)
                         }
                         d.porFacturar.lineas.filter { it.cuotaNumero != null }.forEach {
-                            FilaValor("${it.descripcion} (cuota ${it.cuotaNumero}/${it.cuotas})", Formato.dinero(it.monto))
+                            FilaValor("${it.descripcion} (cuota ${it.cuotaPlan ?: it.cuotaNumero}/${it.plazo ?: it.cuotas})", Formato.dinero(it.monto))
                         }
                     }
                 }
@@ -356,11 +356,11 @@ fun TarjetaDetalleScreen(onVolver: () -> Unit, onAbrirCompromiso: (Int) -> Unit,
                     }
                 }
                 if (d.enCuotas.isNotEmpty()) item {
-                    Seccion("Compras en cuotas") {
+                    Seccion("Compras en cuotas", accion = { androidx.compose.material3.TextButton(onClick = onVerCompras) { Text("Ver todas") } }) {
                         d.enCuotas.forEach { e ->
                             val m = e.movimiento
                             val cuota = (m.monto.toDoubleOrNull() ?: 0.0) / (m.cuotas ?: 1)
-                            FilaValor("${m.descripcion} · ${e.cuotasCobradas}/${m.cuotas} cobradas", "${Formato.dinero(cuota)}/mes")
+                            FilaValor("${m.descripcion} · ${e.cuotasPrevias + e.cuotasCobradas}/${e.plazo ?: m.cuotas} cobradas", "${Formato.dinero(cuota)}/mes", onClick = { onAbrirCompra(m.id) })
                         }
                     }
                 }

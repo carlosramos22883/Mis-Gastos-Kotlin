@@ -1,8 +1,11 @@
 package com.carlosramos.misgastos.data.remote
 
+import com.carlosramos.misgastos.data.remote.dto.Articulo
+import com.carlosramos.misgastos.data.remote.dto.ArticuloBody
 import com.carlosramos.misgastos.data.remote.dto.Compras
 import com.carlosramos.misgastos.data.remote.dto.DatosPago
 import com.carlosramos.misgastos.data.remote.dto.DespensaBody
+import com.carlosramos.misgastos.data.remote.dto.EliminadoRespuesta
 import com.carlosramos.misgastos.data.remote.dto.Envoltura
 import com.carlosramos.misgastos.data.remote.dto.EstadoConsulta
 import com.carlosramos.misgastos.data.remote.dto.EstadoRespuesta
@@ -10,7 +13,8 @@ import com.carlosramos.misgastos.data.remote.dto.InicioConsulta
 import com.carlosramos.misgastos.data.remote.dto.ItemBody
 import com.carlosramos.misgastos.data.remote.dto.ItemCambio
 import com.carlosramos.misgastos.data.remote.dto.ListaCompra
-import com.carlosramos.misgastos.data.remote.dto.ListaProductos
+import com.carlosramos.misgastos.data.remote.dto.ListaArticulos
+import com.carlosramos.misgastos.data.remote.dto.OrdenBody
 import com.carlosramos.misgastos.data.remote.dto.PagoBody
 import com.carlosramos.misgastos.data.remote.dto.PrecioBody
 import com.carlosramos.misgastos.data.remote.dto.Producto
@@ -41,10 +45,29 @@ import retrofit2.http.QueryMap
 /** Despensa, tiendas y compras (mismas reglas que la web). */
 interface DespensaApi {
 
-    // ----- Productos -----
-    @GET("productos")
-    suspend fun productos(@QueryMap filtros: Map<String, String>): Response<ListaProductos>
+    // ----- Artículos («Cereal») -----
+    @GET("articulos")
+    suspend fun articulos(@QueryMap filtros: Map<String, String>): Response<ListaArticulos>
 
+    @GET("articulos/{id}")
+    suspend fun articulo(@Path("id") id: Int): Response<Envoltura<Articulo>>
+
+    @POST("articulos")
+    suspend fun crearArticulo(@Body body: ArticuloBody): Response<Envoltura<Articulo>>
+
+    @PUT("articulos/{id}")
+    suspend fun editarArticulo(@Path("id") id: Int, @Body body: ArticuloBody): Response<Envoltura<Articulo>>
+
+    @DELETE("articulos/{id}")
+    suspend fun eliminarArticulo(@Path("id") id: Int): Response<EliminadoRespuesta>
+
+    @PATCH("articulos/{id}/despensa")
+    suspend fun despensa(@Path("id") id: Int, @Body body: DespensaBody): Response<EstadoRespuesta>
+
+    @PUT("articulos/{id}/orden")
+    suspend fun ordenar(@Path("id") id: Int, @Body body: OrdenBody): Response<Envoltura<Articulo>>
+
+    // ----- Opciones (productos) -----
     @GET("productos/codigo/{codigo}")
     suspend fun productoPorCodigo(@Path("codigo") codigo: String): Response<Envoltura<Producto>>
 
@@ -64,9 +87,6 @@ interface DespensaApi {
 
     @DELETE("productos/{id}")
     suspend fun eliminarProducto(@Path("id") id: Int): Response<Unit>
-
-    @PATCH("productos/{id}/despensa")
-    suspend fun despensa(@Path("id") id: Int, @Body body: DespensaBody): Response<EstadoRespuesta>
 
     @POST("productos/{id}/precios")
     suspend fun anotarPrecio(@Path("id") id: Int, @Body body: PrecioBody): Response<Envoltura<Producto>>

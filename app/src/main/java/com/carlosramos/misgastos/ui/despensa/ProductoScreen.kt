@@ -34,7 +34,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -84,22 +83,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Lo que se escribe en el formulario (texto tal cual; se convierte al guardar). */
+/** Lo que se escribe en el formulario de una opción (texto tal cual; se convierte al guardar). */
 data class FormProducto(
-    val nombre: String = "", val marca: String = "", val cantidad: String = "", val unidad: String? = null, val codigo: String = "",
-    val categoria: Int? = null, val importancia: String = "basico", val duracion: String = "duradero", val otraMarca: Boolean = false,
-    val ideal: String = "", val avisar: String = "", val enCasa: String = "", val venceEl: String = "", val notas: String = "", val activo: Boolean = true
+    val articulo: Int? = null, val nombre: String = "", val marca: String = "", val cantidad: String = "", val unidad: String? = null,
+    val codigo: String = "", val notas: String = ""
 ) {
     fun body() = ProductoBody(
-        nombre.trim(), marca.trim().ifBlank { null }, cantidad.trim().ifBlank { null }, unidad.takeIf { cantidad.isNotBlank() }, codigo.trim().ifBlank { null },
-        categoria, importancia, duracion, otraMarca, ideal.toIntOrNull(), avisar.toIntOrNull(), enCasa.toIntOrNull(),
-        venceEl.ifBlank { null }.takeIf { duracion == "perecedero" }, notas.trim().ifBlank { null }, activo
+        articulo, nombre.trim().ifBlank { null }, marca.trim().ifBlank { null }, cantidad.trim().ifBlank { null }, unidad.takeIf { cantidad.isNotBlank() },
+        codigo.trim().ifBlank { null }, notas.trim().ifBlank { null }
     )
 
     companion object {
-        fun de(p: Producto) = FormProducto(p.nombre, p.marca.orEmpty(), p.cantidad.orEmpty(), p.unidad, p.codigoBarras.orEmpty(), p.categoriaDespensaId,
-            p.importancia, p.duracion, p.aceptaOtraMarca, p.cantidadIdeal?.toString().orEmpty(), p.avisarCuando?.toString().orEmpty(),
-            p.estado?.enCasa?.toString().orEmpty(), p.estado?.venceEl.orEmpty(), p.notas.orEmpty(), p.activo)
+        fun de(p: Producto) = FormProducto(p.articuloId, p.nombre.orEmpty(), p.marca.orEmpty(), p.cantidad.orEmpty(), p.unidad, p.codigoBarras.orEmpty(), p.notas.orEmpty())
     }
 }
 
@@ -108,7 +103,7 @@ data class ProductoEstado(
     val error: String? = null,
     val producto: Producto? = null,
     val form: FormProducto = FormProducto(),
-    val categorias: List<Pair<Int, String>> = emptyList(),
+    val articulos: List<Pair<Int, String>> = emptyList(),
     val valores: ValoresDespensa? = null,
     val tiendas: List<Tienda> = emptyList(),
     val guardando: Boolean = false,
@@ -126,6 +121,7 @@ data class ProductoEstado(
 class ProductoViewModel @Inject constructor(private val repo: FinanzasRepository, guardado: SavedStateHandle) : ViewModel() {
     private val idInicial = guardado.get<Int>("id")?.takeIf { it > 0 }
     private val codigoInicial = guardado.get<String>("codigo")?.takeIf { it.isNotBlank() }
+    private val articuloInicial = guardado.get<Int>("articulo")?.takeIf { it > 0 }
     private val _estado = MutableStateFlow(ProductoEstado())
     val estado = _estado.asStateFlow()
 
@@ -134,14 +130,15 @@ class ProductoViewModel @Inject constructor(private val repo: FinanzasRepository
     fun cargar() = viewModelScope.launch {
         val catalogos = repo.catalogos()
         val tiendas = (repo.tiendas() as? Resultado.Ok)?.datos.orEmpty()
+        val articulos = (repo.articulos() as? Resultado.Ok)?.datos?.data.orEmpty().map { it.id to it.nombre }
         if (catalogos is Resultado.Falla) { _estado.value = _estado.value.copy(cargando = false, error = catalogos.mensaje); return@launch }
         val c = (catalogos as Resultado.Ok).datos
-        var e = _estado.value.copy(categorias = c.categoriasDespensa.orEmpty().map { it.id to it.nombre }, valores = c.despensa, tiendas = tiendas)
+        var e = _estado.value.copy(articulos = articulos, valores = c.despensa, tiendas = tiendas)
         val id = e.producto?.id ?: idInicial
         e = if (id != null) when (val r = repo.producto(id)) {
             is Resultado.Ok -> e.copy(cargando = false, error = null, producto = r.datos, form = if (e.producto == null) FormProducto.de(r.datos) else e.form)
             is Resultado.Falla -> e.copy(cargando = false, error = r.mensaje)
-        } else e.copy(cargando = false, form = if (e.form.nombre.isBlank()) FormProducto(codigo = codigoInicial.orEmpty(), categoria = e.categorias.firstOrNull()?.first) else e.form)
+        } else e.copy(cargando = false, form = if (e.form.articulo == null) FormProducto(articulo = articuloInicial, codigo = codigoInicial.orEmpty()) else e.form)
         _estado.value = e
     }
 
@@ -158,7 +155,7 @@ class ProductoViewModel @Inject constructor(private val repo: FinanzasRepository
         if (r is Resultado.Ok && e.fotoNueva != null) r = repo.fotoProducto(r.datos.id, body, e.fotoNueva)
         _estado.value = when (r) {
             is Resultado.Ok -> _estado.value.copy(guardando = false, producto = r.datos, form = FormProducto.de(r.datos), fotoNueva = null,
-                mensaje = if (e.producto == null) "Producto agregado." else "Producto actualizado.")
+                mensaje = if (e.producto == null) "Opción agregada." else "Opción actualizada.")
             is Resultado.Falla -> _estado.value.copy(guardando = false, errores = r.campos, mensaje = r.mensaje)
         }
     }
@@ -224,7 +221,7 @@ fun ProductoScreen(onVolver: () -> Unit, viewModel: ProductoViewModel = hiltView
         contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
-                title = { Text(estado.producto?.nombre ?: "Nuevo producto") }, windowInsets = WindowInsets(0),
+                title = { Text(estado.producto?.nombreOpcion ?: "Nueva opción", maxLines = 1) }, windowInsets = WindowInsets(0),
                 navigationIcon = { IconButton(onClick = onVolver) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver") } },
                 actions = { if (estado.producto != null) IconButton(onClick = { confirmarEliminar = true }) { Icon(Icons.Default.Delete, contentDescription = "Eliminar") } }
             )
@@ -245,7 +242,7 @@ fun ProductoScreen(onVolver: () -> Unit, viewModel: ProductoViewModel = hiltView
         }
     }
 
-    if (confirmarEliminar) Confirmar("¿Eliminar el producto?", "Se borra con su foto y sus precios.", "Eliminar", { confirmarEliminar = false; viewModel.eliminar() }, { confirmarEliminar = false })
+    if (confirmarEliminar) Confirmar("¿Quitar esta opción?", "Se borra con su foto y sus precios.", "Quitar", { confirmarEliminar = false; viewModel.eliminar() }, { confirmarEliminar = false })
     if (anotando) HojaPrecio(estado.tiendas.filter { it.activo }, { anotando = false }) { t, precio, u, fecha -> viewModel.anotarPrecio(t, precio, u, fecha) { anotando = false } }
     buscandoEn?.let { fuente ->
         HojaBuscarEnLinea(fuente, estado, estado.valores, onBuscar = { viewModel.buscar(fuente, it) }, onCerrar = { buscandoEn = null; viewModel.limpiarBusqueda() }) { r, u ->
@@ -271,8 +268,10 @@ private fun Formulario(estado: ProductoEstado, vm: ProductoViewModel, onFoto: ()
         Text(if (estado.fotoNueva != null) "Foto lista: se sube al guardar." else "Toca para elegir una foto (se recorta cuadrada).",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    OutlinedTextField(f.nombre, { vm.cambiar(f.copy(nombre = it)) }, label = { Text("Producto (ej. Atún)") }, isError = err["nombre"] != null,
-        supportingText = err["nombre"]?.let { { Text(it) } }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Desplegable("Es una opción de", estado.articulos, f.articulo, { vm.cambiar(f.copy(articulo = it)) }, error = err["articulo_id"])
+    val delArticulo = estado.articulos.firstOrNull { it.first == f.articulo }?.second
+    OutlinedTextField(f.nombre, { vm.cambiar(f.copy(nombre = it)) }, label = { Text("Nombre (ej. Zucaritas)") }, isError = err["nombre"] != null,
+        supportingText = { Text(err["nombre"] ?: (delArticulo?.let { "Vacío: se llama «$it»." } ?: "")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(f.marca, { vm.cambiar(f.copy(marca = it)) }, label = { Text("Marca") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(f.cantidad, { vm.cambiar(f.copy(cantidad = it.replace(',', '.').filter { c -> c.isDigit() || c == '.' })) }, label = { Text("Presentación") },
@@ -280,38 +279,20 @@ private fun Formulario(estado: ProductoEstado, vm: ProductoViewModel, onFoto: ()
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
         Desplegable("Unidad", v?.unidades?.toList().orEmpty(), f.unidad, { vm.cambiar(f.copy(unidad = it)) }, Modifier.weight(1f), err["unidad"])
     }
+    Text("Con la presentación (ej. 3 L o 500 g) se compara el precio por litro o por gramo entre las opciones. Dos tamaños de la misma (Coca-Cola 3 L y 2.5 L) son dos opciones.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     OutlinedTextField(f.codigo, { vm.cambiar(f.copy(codigo = it.filter { c -> c.isDigit() })) }, label = { Text("Código de barras") },
         isError = err["codigo_barras"] != null, supportingText = err["codigo_barras"]?.let { { Text(it) } }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
         trailingIcon = { IconButton(onClick = { Escaner.escanear(contexto, { vm.cambiar(f.copy(codigo = it)) }, { vm.avisar(it) }) }) { Icon(Icons.Default.QrCodeScanner, contentDescription = "Escanear") } })
-    Desplegable("Categoría", estado.categorias, f.categoria, { vm.cambiar(f.copy(categoria = it)) }, error = err["categoria_despensa_id"])
-    Desplegable("Importancia", v?.importancias?.toList().orEmpty(), f.importancia, { vm.cambiar(f.copy(importancia = it)) })
-    Desplegable("Duración", v?.duraciones?.toList().orEmpty(), f.duracion, { vm.cambiar(f.copy(duracion = it)) })
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Otra marca también sirve", Modifier.weight(1f))
-        Switch(f.otraMarca, { vm.cambiar(f.copy(otraMarca = it)) })
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Numero("Cantidad ideal", f.ideal, err["cantidad_ideal"], Modifier.weight(1f)) { vm.cambiar(f.copy(ideal = it)) }
-        Numero("Avisar cuando queden", f.avisar, err["avisar_cuando"], Modifier.weight(1f)) { vm.cambiar(f.copy(avisar = it)) }
-    }
-    Numero("Cuántos hay en casa (vacío = no llevar la cuenta)", f.enCasa, err["en_casa"], Modifier.fillMaxWidth()) { vm.cambiar(f.copy(enCasa = it)) }
-    if (f.duracion == "perecedero") {
-        CampoFecha("Vence el", f.venceEl, { vm.cambiar(f.copy(venceEl = it)) }, null, null, err["vence_el"])
-        if (f.venceEl.isNotBlank()) TextButton(onClick = { vm.cambiar(f.copy(venceEl = "")) }) { Text("Quitar la fecha") }
-    }
     OutlinedTextField(f.notas, { vm.cambiar(f.copy(notas = it)) }, label = { Text("Notas") }, modifier = Modifier.fillMaxWidth())
-    if (estado.producto != null) Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Lo sigo comprando", Modifier.weight(1f))
-        Switch(f.activo, { vm.cambiar(f.copy(activo = it)) })
-    }
     Button(onClick = { vm.guardar() }, enabled = !estado.guardando, modifier = Modifier.fillMaxWidth()) { Text(if (estado.guardando) "Guardando…" else "Guardar") }
 }
 
 private fun android.graphics.Bitmap?.asImageBitmapSeguro() = this?.asImageBitmap()
 
 @Composable
-private fun Numero(etiqueta: String, valor: String, error: String?, modifier: Modifier, onCambio: (String) -> Unit) {
+internal fun Numero(etiqueta: String, valor: String, error: String?, modifier: Modifier, onCambio: (String) -> Unit) {
     OutlinedTextField(valor, { onCambio(it.filter { c -> c.isDigit() }.take(3)) }, label = { Text(etiqueta) }, isError = error != null,
         supportingText = error?.let { { Text(it) } }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = modifier)
 }

@@ -182,6 +182,17 @@ interface FinanzasApi {
     @DELETE("transferencias/{id}")
     suspend fun eliminarTransferencia(@Path("id") id: Int): Response<Unit>
 
+    // ----- Compras en cuotas -----
+
+    @GET("compras-en-cuotas")
+    suspend fun comprasEnCuotas(@Query("todas") todas: Int? = null): Response<Envoltura<com.carlosramos.misgastos.data.remote.dto.ComprasCuotas>>
+
+    @GET("compras-en-cuotas/{id}")
+    suspend fun compraEnCuotas(@Path("id") id: Int): Response<Envoltura<com.carlosramos.misgastos.data.remote.dto.CompraCuotas>>
+
+    @PUT("compras-en-cuotas/{id}/plan")
+    suspend fun planCompra(@Path("id") id: Int, @Body body: com.carlosramos.misgastos.data.remote.dto.PlanCompraBody): Response<Envoltura<com.carlosramos.misgastos.data.remote.dto.CompraCuotas>>
+
     // ----- Tarjetas -----
 
     @GET("tarjetas")

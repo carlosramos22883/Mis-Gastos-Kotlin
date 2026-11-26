@@ -91,12 +91,36 @@ data class FormDeuda(
     val fecha: String = Formato.hoy(),
     val origen: String = "efectivo",
     val deudaId: Int? = null,
+    /** En deudas en cuotas, lo que sobra después de lo vencido: ultimas (adelanto) o proximas */
+    val sobrante: String = "ultimas",
+    /** Repartirlo yo: cuánto va a cada deuda (por id) */
+    val manual: Boolean = false,
+    val reparto: Map<Int, ParteReparto> = emptyMap(),
+    /** Lo que sobra: regalo o a_favor */
+    val resto: String? = null,
     val comentario: String = "",
     val userId: Int? = null,
     val guardando: Boolean = false,
     val errores: Map<String, String> = emptyMap(),
     val error: String? = null
 )
+
+/** Una deuda elegida al repartir a mano. En cuotas: cuantas = "1".."n" u "otro" (monto libre); cuales = proximas | ultimas. */
+data class ParteReparto(val monto: String = "", val cuantas: String = "1", val cuales: String = "proximas")
+
+/** Lo que falta de cada cuota sin pagar, en orden. */
+fun faltaPorCuota(d: Deuda): List<Double> = d.cuotas.orEmpty()
+    .map { (it.monto.toDoubleOrNull() ?: 0.0) - (it.pagado.toDoubleOrNull() ?: 0.0) }.filter { it > 0.004 }
+
+/** Cuánto va a una deuda según lo elegido (N cuotas próximas o últimas, o un monto). */
+fun montoParte(d: Deuda, p: ParteReparto): Double {
+    val faltas = faltaPorCuota(d)
+    if (faltas.isNotEmpty() && p.cuantas != "otro") {
+        val n = p.cuantas.toIntOrNull() ?: 1
+        return Math.round((if (p.cuales == "ultimas") faltas.reversed() else faltas).take(n).sum() * 100) / 100.0
+    }
+    return p.monto.toDoubleOrNull() ?: 0.0
+}
 
 data class FormContacto(
     val id: Int? = null,
@@ -186,7 +210,14 @@ class ContactoViewModel @Inject constructor(
         _deuda.value = f.copy(guardando = true, errores = emptyMap(), error = null)
         viewModelScope.launch {
             val comentario = f.comentario.trim().ifBlank { null }
-            val r = if (f.pago) repo.crearPagoDeuda(id, DeudaPagoBody(f.monto, f.fecha, f.origen, f.deudaId, comentario, f.userId))
+            val deudas = _estado.value.contacto?.deudas.orEmpty()
+            val reparto = if (f.manual) f.reparto.mapNotNull { (deudaId, p) ->
+                val d = deudas.firstOrNull { it.id == deudaId } ?: return@mapNotNull null
+                val m = montoParte(d, p)
+                if (m <= 0) null else com.carlosramos.misgastos.data.remote.dto.RepartoPago(deudaId, "%.2f".format(java.util.Locale.US, m), faltaPorCuota(d).isNotEmpty() && p.cuales == "ultimas")
+            } else null
+            val r = if (f.pago) repo.crearPagoDeuda(id, DeudaPagoBody(f.monto, f.fecha, f.origen, if (f.manual) null else f.deudaId, comentario, f.userId,
+                if (f.manual) null else f.sobrante, reparto, f.resto))
             else repo.crearDeuda(id, DeudaBody(f.descripcion.trim(), f.monto, f.fecha, f.origen, comentario, f.userId))
             when (r) {
                 is Resultado.Ok -> {
@@ -319,10 +350,22 @@ fun ContactoDetalleScreen(onVolver: () -> Unit, viewModel: ContactoViewModel = h
                     FilaValor("Prestado", Formato.dinero(c.prestado))
                     FilaValor("Pagado", Formato.dinero(c.pagado))
                     FilaValor("Pendiente", Formato.dinero(c.pendiente), Semantica.ingreso, negrita = true)
+                    val vencido = c.vencido?.toDoubleOrNull() ?: 0.0
+                    if (vencido > 0 && vencido < (c.pendiente?.toDoubleOrNull() ?: 0.0)) FilaValor("Ya vencido", Formato.dinero(vencido), Semantica.egreso)
+                    if ((c.aFavor?.toDoubleOrNull() ?: 0.0) > 0) FilaValor("A su favor", Formato.dinero(c.aFavor), Semantica.ingreso)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { viewModel.abrirDeuda(false) }, modifier = Modifier.weight(1f)) { Text("Prestar / anotar") }
-                    Button(onClick = { viewModel.abrirDeuda(true) }, enabled = (c.pendiente?.toDoubleOrNull() ?: 0.0) > 0, modifier = Modifier.weight(1f)) { Text("Nos pagó") }
+                    Button(onClick = { viewModel.abrirDeuda(true) }, enabled = (c.pendiente?.toDoubleOrNull() ?: 0.0) > 0 || c.deudas.orEmpty().isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Nos pagó") }
+                }
+                if (c.pagosAFavor.orEmpty().isNotEmpty()) Seccion("A su favor") {
+                    Text("Lo que pagó de más: se descuenta solo de lo próximo que deba.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    c.pagosAFavor.orEmpty().forEach { p ->
+                        Row(Modifier.fillMaxWidth().clickable { borrarPago = p }.padding(vertical = 6.dp)) {
+                            Text("Pagó el ${Formato.fechaCorta(p.fecha)} · ${nombreOrigen(p.destino, cajas)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            Text(Formato.dinero(p.monto), color = Semantica.ingreso, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
                 c.deudas.orEmpty().forEach { d ->
                     Seccion(d.descripcion, accion = {
@@ -330,10 +373,11 @@ fun ContactoDetalleScreen(onVolver: () -> Unit, viewModel: ContactoViewModel = h
                     }) {
                         FilaValor("${Formato.fechaCorta(d.fecha)} · ${nombreOrigen(d.origen, cajas)}${miembros[d.userId]?.let { " · $it" } ?: ""}", Formato.dinero(d.monto))
                         d.comentario?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        d.cuotas?.let { cuotas -> CuotasDeDeuda(cuotas, d.vencido) }
                         d.pagos.forEach { p ->
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                             Row(Modifier.fillMaxWidth().clickable { borrarPago = p }.padding(vertical = 6.dp)) {
-                                Text("Pagó el ${Formato.fechaCorta(p.fecha)} · ${nombreOrigen(p.destino, cajas)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                Text("Pagó el ${Formato.fechaCorta(p.fecha)} · ${nombreOrigen(p.destino, cajas)}${if (p.adelanto) " · adelanto" else ""}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                                 Text(Formato.dinero(p.monto), color = Semantica.ingreso, style = MaterialTheme.typography.bodySmall)
                             }
                         }
@@ -357,8 +401,8 @@ fun ContactoDetalleScreen(onVolver: () -> Unit, viewModel: ContactoViewModel = h
                 placeholder = { Text("Ej: Camiseta, préstamo para el bus…") },
                 isError = f.errores["descripcion"] != null, supportingText = f.errores["descripcion"]?.let { { Text(it) } }, modifier = Modifier.fillMaxWidth()
             )
-            CampoMonto("Monto", f.monto, { viewModel.cambiarDeuda(f.copy(monto = it)) }, error = f.errores["monto"],
-                apoyo = if (f.pago) "Debe ${Formato.dinero(c?.pendiente)}: se aplica de la deuda más antigua a la más reciente" else null)
+            CampoMonto(if (f.pago) "Monto que te pasó" else "Monto", f.monto, { viewModel.cambiarDeuda(f.copy(monto = it)) }, error = f.errores["monto"],
+                apoyo = if (f.pago) "Debe ${Formato.dinero(c?.pendiente)}${c?.vencido?.toDoubleOrNull()?.takeIf { it > 0 }?.let { " (vencido ${Formato.dinero(it)})" } ?: ""}. Todo entra como un solo ingreso." else null)
             CampoFecha("Fecha", f.fecha, { viewModel.cambiarDeuda(f.copy(fecha = it)) }, desde = null, hasta = Formato.hoy(), error = f.errores["fecha"])
             Desplegable(
                 if (f.pago) "¿A dónde entró el dinero?" else "¿De dónde salió el dinero?",
@@ -367,9 +411,55 @@ fun ContactoDetalleScreen(onVolver: () -> Unit, viewModel: ContactoViewModel = h
             )
             if (f.pago) {
                 val abiertas = c?.deudas.orEmpty().filter { it.estado != "pagada" }
-                if (abiertas.size > 1) Desplegable(
+                if (abiertas.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.FilterChip(selected = !f.manual, onClick = { viewModel.cambiarDeuda(f.copy(manual = false)) }, label = { Text("Repartir automático") })
+                    androidx.compose.material3.FilterChip(selected = f.manual, onClick = { viewModel.cambiarDeuda(f.copy(manual = true)) }, label = { Text("Repartirlo yo") })
+                }
+                if (f.manual) abiertas.forEach { d ->
+                    val parte = f.reparto[d.id]
+                    val faltas = faltaPorCuota(d)
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().clickable {
+                            val nuevo = if (parte == null) f.reparto + (d.id to ParteReparto(monto = if (faltas.isEmpty()) d.pendiente else "")) else f.reparto - d.id
+                            viewModel.cambiarDeuda(f.copy(reparto = nuevo))
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(checked = parte != null, onCheckedChange = null)
+                            Column(Modifier.weight(1f)) {
+                                Text(d.descripcion, style = MaterialTheme.typography.bodyMedium)
+                                Text("Debe ${Formato.dinero(d.pendiente)}${d.vencido?.toDoubleOrNull()?.takeIf { it > 0 && it < (d.pendiente.toDoubleOrNull() ?: 0.0) }?.let { " · vencido ${Formato.dinero(it)}" } ?: ""}",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (parte != null) Text(Formato.dinero(montoParte(d, parte)), fontWeight = FontWeight.SemiBold)
+                        }
+                        if (parte != null) {
+                            val cambiar = { p: ParteReparto -> viewModel.cambiarDeuda(f.copy(reparto = f.reparto + (d.id to p))) }
+                            if (faltas.isNotEmpty()) {
+                                Desplegable("¿Cuántas cuotas?", (1..faltas.size).map { "$it" to if (it == 1) "1 cuota" else "$it cuotas" } + ("otro" to "Otro monto"), parte.cuantas, { cambiar(parte.copy(cuantas = it)) })
+                                Desplegable("¿Cuáles?", listOf("proximas" to "Las próximas (desde la que toca)", "ultimas" to "Las últimas (adelanto)"), parte.cuales, { cambiar(parte.copy(cuales = it)) })
+                            }
+                            if (faltas.isEmpty() || parte.cuantas == "otro") CampoMonto("Monto para esta deuda", parte.monto, { cambiar(parte.copy(monto = it)) })
+                        }
+                    }
+                }
+                val total = f.monto.toDoubleOrNull() ?: 0.0
+                val asignado = if (f.manual) Math.round(abiertas.sumOf { d -> f.reparto[d.id]?.let { montoParte(d, it) } ?: 0.0 } * 100) / 100.0
+                    else minOf(total, c?.pendiente?.toDoubleOrNull() ?: 0.0)
+                val sobra = Math.round((total - asignado) * 100) / 100.0
+                Text("Para deudas: ${Formato.dinero(asignado)} de ${Formato.dinero(total)}" + when {
+                    sobra > 0 -> " · sobran ${Formato.dinero(sobra)}"
+                    sobra < 0 -> " · lo repartido supera el pago por ${Formato.dinero(-sobra)}"
+                    else -> ""
+                }, style = MaterialTheme.typography.bodySmall, color = if (sobra < 0) Semantica.egreso else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (sobra > 0) Desplegable("¿Qué hago con lo que sobra?", listOf("regalo" to "Es un regalo o redondeo (se queda en el ingreso)", "a_favor" to "Queda a su favor (para lo próximo que deba)"),
+                    f.resto, { viewModel.cambiarDeuda(f.copy(resto = it)) }, error = f.errores["resto"])
+                f.errores.filterKeys { it.startsWith("reparto") }.values.firstOrNull()?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (!f.manual && abiertas.size > 1) Desplegable(
                     "¿A cuál deuda?", listOf<Pair<Int?, String>>(null to "A la más antigua primero") + abiertas.map { it.id to "${it.descripcion} (${Formato.dinero(it.pendiente)})" },
                     f.deudaId, { viewModel.cambiarDeuda(f.copy(deudaId = it)) }
+                )
+                if (!f.manual && abiertas.any { it.cuotas != null }) Desplegable(
+                    "Lo que sobre, en las deudas en cuotas", listOf("ultimas" to "Adelantarlo a las últimas cuotas", "proximas" to "Aplicarlo a las próximas cuotas"),
+                    f.sobrante, { viewModel.cambiarDeuda(f.copy(sobrante = it)) }
                 )
             }
             OutlinedTextField(value = f.comentario, onValueChange = { viewModel.cambiarDeuda(f.copy(comentario = it)) }, label = { Text("Comentario (opcional)") }, modifier = Modifier.fillMaxWidth())
@@ -408,5 +498,30 @@ fun ContactoDetalleScreen(onVolver: () -> Unit, viewModel: ContactoViewModel = h
     borrarPago?.let { p ->
         Confirmar("¿Eliminar este pago?", "${Formato.dinero(p.monto)} del ${Formato.fechaCorta(p.fecha)}. Si entró dinero, se revierte ese ingreso.", "Eliminar",
             onConfirmar = { borrarPago = null; viewModel.eliminarPago(p) }, onCancelar = { borrarPago = null })
+    }
+}
+
+/** Las cuotas de una deuda ligada a una compra en cuotas: cuántas van pagadas y la tabla (plegable). */
+@Composable
+private fun CuotasDeDeuda(cuotas: List<com.carlosramos.misgastos.data.remote.dto.CuotaDeuda>, vencido: String?) {
+    var abierta by remember { mutableStateOf(cuotas.any { it.estado == "vencida" }) }
+    val pagadas = cuotas.count { it.estado == "pagada" || it.estado == "adelantada" }
+    Row(Modifier.fillMaxWidth().clickable { abierta = !abierta }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Cuotas: $pagadas de ${cuotas.size} pagadas${vencido?.toDoubleOrNull()?.takeIf { it > 0 }?.let { " · vencido ${Formato.dinero(it)}" } ?: ""}",
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Text(if (abierta) "Ocultar" else "Ver", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+    }
+    if (abierta) cuotas.forEach { q ->
+        val (texto, color) = when (q.estado) {
+            "pagada" -> "Pagada" to Semantica.ingreso
+            "adelantada" -> "Adelantada" to MaterialTheme.colorScheme.primary
+            "parcial" -> "Abonada ${Formato.dinero(q.pagado)}" to Semantica.aviso
+            "vencida" -> "Vencida" to Semantica.egreso
+            else -> "Por vencer" to MaterialTheme.colorScheme.outline
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${q.numero} de ${q.plazo} · vence ${Formato.fechaCorta(q.vence)} · ${Formato.dinero(q.monto)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Insignia(texto, color)
+        }
     }
 }

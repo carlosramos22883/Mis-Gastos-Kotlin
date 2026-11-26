@@ -2,7 +2,7 @@ package com.carlosramos.misgastos.data.remote.dto
 
 import com.google.gson.annotations.SerializedName
 
-// ---------- Despensa (/api/productos) ----------
+// ---------- Despensa (/api/articulos y /api/productos) ----------
 
 data class EstadoDespensa(
     @SerializedName("en_casa") val enCasa: Int?,
@@ -17,32 +17,83 @@ data class Vencimiento(val texto: String, val aviso: Boolean)
 
 data class EstadoRespuesta(val estado: EstadoDespensa)
 
-data class Producto(
+/** Precio de una opción en una tienda (sugerida = la que conviene, por gramo o litro y con el margen del artículo). */
+data class PrecioOpcion(
+    @SerializedName("producto_id") val productoId: Int,
+    val opcion: String,
+    @SerializedName("tienda_id") val tiendaId: Int,
+    val tienda: String,
+    val precio: String,
+    @SerializedName("por_medida") val porMedida: String?,
+    val fecha: String,
+    val cuando: String,
+    val viejo: Boolean = false,
+    val origen: String,
+    val sugerida: Boolean = false
+)
+
+/** Lo que se acaba y va a la lista («Cereal»); sus opciones son las marcas y presentaciones aceptadas, la favorita primero. */
+data class Articulo(
     val id: Int,
     val nombre: String,
-    val marca: String?,
-    val cantidad: String?,
-    val unidad: String?,
-    val presentacion: String?,
-    @SerializedName("nombre_completo") val nombreCompleto: String,
-    @SerializedName("codigo_barras") val codigoBarras: String?,
     @SerializedName("categoria_despensa_id") val categoriaDespensaId: Int,
     val categoria: String?,
     val importancia: String,
     val duracion: String,
-    @SerializedName("acepta_otra_marca") val aceptaOtraMarca: Boolean = false,
     @SerializedName("cantidad_ideal") val cantidadIdeal: Int?,
     @SerializedName("avisar_cuando") val avisarCuando: Int?,
+    val margen: Int?,
     val notas: String?,
     val activo: Boolean = true,
     @SerializedName("foto_url") val fotoUrl: String?,
     val estado: EstadoDespensa?,
-    val precios: List<PrecioProducto>? = null,
-    val historial: List<PrecioProducto>? = null,
-    @SerializedName("en_linea") val enLinea: List<EnlaceEnLinea>? = null
+    val opciones: List<Producto> = emptyList(),
+    val sugerida: PrecioOpcion? = null,
+    val precios: List<PrecioOpcion>? = null
 ) {
     val basico get() = importancia == "basico"
 }
+
+data class ListaArticulos(val data: List<Articulo>, val meta: MetaDespensa)
+
+data class ArticuloBody(
+    val nombre: String,
+    @SerializedName("categoria_despensa_id") val categoriaDespensaId: Int?,
+    val importancia: String,
+    val duracion: String,
+    @SerializedName("cantidad_ideal") val cantidadIdeal: Int?,
+    @SerializedName("avisar_cuando") val avisarCuando: Int?,
+    @SerializedName("en_casa") val enCasa: Int?,
+    @SerializedName("vence_el") val venceEl: String?,
+    val margen: Int?,
+    val notas: String?,
+    val activo: Boolean
+)
+
+data class OrdenBody(val productos: List<Int>)
+data class EliminadoRespuesta(val eliminado: Boolean)
+
+/** Una opción de un artículo: marca y presentación, con sus precios y ligas en línea. */
+data class Producto(
+    val id: Int,
+    @SerializedName("articulo_id") val articuloId: Int,
+    val articulo: String?,
+    val orden: Int = 0,
+    val nombre: String?,
+    val marca: String?,
+    val cantidad: String?,
+    val unidad: String?,
+    val presentacion: String?,
+    @SerializedName("nombre_opcion") val nombreOpcion: String,
+    @SerializedName("nombre_completo") val nombreCompleto: String,
+    @SerializedName("codigo_barras") val codigoBarras: String?,
+    val notas: String?,
+    @SerializedName("foto_url") val fotoUrl: String?,
+    @SerializedName("mejor_precio") val mejorPrecio: PrecioOpcion? = null,
+    val precios: List<PrecioProducto>? = null,
+    val historial: List<PrecioProducto>? = null,
+    @SerializedName("en_linea") val enLinea: List<EnlaceEnLinea>? = null
+)
 
 data class PrecioProducto(
     val id: Int,
@@ -68,25 +119,16 @@ data class EnlaceEnLinea(
 
 data class ResumenDespensa(val faltan: Int, @SerializedName("por_vencer") val porVencer: Int)
 data class MetaDespensa(val resumen: ResumenDespensa)
-data class ListaProductos(val data: List<Producto>, val meta: MetaDespensa)
 
-/** Campos del formulario (los vacíos van como null). */
+/** Campos de una opción (los vacíos van como null). */
 data class ProductoBody(
-    val nombre: String,
+    @SerializedName("articulo_id") val articuloId: Int?,
+    val nombre: String?,
     val marca: String?,
     val cantidad: String?,
     val unidad: String?,
     @SerializedName("codigo_barras") val codigoBarras: String?,
-    @SerializedName("categoria_despensa_id") val categoriaDespensaId: Int?,
-    val importancia: String,
-    val duracion: String,
-    @SerializedName("acepta_otra_marca") val aceptaOtraMarca: Boolean,
-    @SerializedName("cantidad_ideal") val cantidadIdeal: Int?,
-    @SerializedName("avisar_cuando") val avisarCuando: Int?,
-    @SerializedName("en_casa") val enCasa: Int?,
-    @SerializedName("vence_el") val venceEl: String?,
-    val notas: String?,
-    val activo: Boolean
+    val notas: String?
 )
 
 data class DespensaBody(val accion: String, val valor: String? = null)
@@ -137,17 +179,26 @@ data class ResumenLista(
 )
 
 data class Comparacion(
+    @SerializedName("producto_id") val productoId: Int? = null,
+    val opcion: String? = null,
     @SerializedName("tienda_id") val tiendaId: Int,
     val tienda: String,
     @SerializedName("por_unidad") val porUnidad: String,
+    @SerializedName("por_medida") val porMedida: String? = null,
+    val sugerida: Boolean = false,
     val cuando: String,
     val viejo: Boolean,
     val origen: String
 )
 
+data class OpcionCorta(val id: Int, val nombre: String)
+
 data class ItemLista(
     val id: Int,
+    @SerializedName("articulo_id") val articuloId: Int?,
     @SerializedName("producto_id") val productoId: Int?,
+    val opcion: String? = null,
+    val opciones: List<OpcionCorta> = emptyList(),
     val descripcion: String,
     val cantidad: Int,
     val automatico: Boolean,
@@ -195,10 +246,11 @@ data class ListaCompra(
 
 data class Compras(val abierta: ListaCompra?, val historial: List<ListaCompra>, val faltan: Int)
 
-data class ItemBody(@SerializedName("producto_id") val productoId: Int? = null, val descripcion: String? = null, val cantidad: Int? = null)
+data class ItemBody(@SerializedName("articulo_id") val articuloId: Int? = null, val descripcion: String? = null, val cantidad: Int? = null)
 
 /** PATCH de una cosa: solo los campos que cambian (Gson omite los null). */
-data class ItemCambio(val cantidad: Int? = null, val comprado: Boolean? = null, @SerializedName("no_habia") val noHabia: Boolean? = null, val precio: String? = null)
+data class ItemCambio(val cantidad: Int? = null, val comprado: Boolean? = null, @SerializedName("no_habia") val noHabia: Boolean? = null, val precio: String? = null,
+    @SerializedName("producto_id") val productoId: Int? = null)
 
 data class TiendaActualBody(@SerializedName("tienda_id") val tiendaId: Int?)
 
@@ -242,7 +294,8 @@ data class EstadoConsulta(val hechos: Int, val total: Int, val nuevos: Int, val 
 data class InicioConsulta(@SerializedName("al_dia") val alDia: Boolean, @SerializedName("consulta_id") val consultaId: Int?, val estado: EstadoConsulta?, val message: String?)
 
 // Ruta de compra
-data class ItemRuta(val id: Int, val descripcion: String, val cantidad: Int, @SerializedName("por_unidad") val porUnidad: String? = null, val subtotal: String? = null, val cuando: String? = null, val viejo: Boolean = false)
+data class ItemRuta(val id: Int, val descripcion: String, val cantidad: Int, val opcion: String? = null, @SerializedName("por_medida") val porMedida: String? = null,
+    @SerializedName("por_unidad") val porUnidad: String? = null, val subtotal: String? = null, val cuando: String? = null, val viejo: Boolean = false)
 data class Parada(@SerializedName("tienda_id") val tiendaId: Int, val tienda: String, val subtotal: String, val items: List<ItemRuta>)
 data class UnaTienda(val tienda: String, val total: String, @SerializedName("sin_cubrir") val sinCubrir: Int)
 data class Ruta(

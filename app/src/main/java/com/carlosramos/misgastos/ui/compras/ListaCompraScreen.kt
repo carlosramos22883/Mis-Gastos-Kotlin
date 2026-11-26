@@ -73,7 +73,8 @@ import com.carlosramos.misgastos.data.remote.dto.ItemCambio
 import com.carlosramos.misgastos.data.remote.dto.ItemLista
 import com.carlosramos.misgastos.data.remote.dto.ListaCompra
 import com.carlosramos.misgastos.data.remote.dto.PagoBody
-import com.carlosramos.misgastos.data.remote.dto.Producto
+import com.carlosramos.misgastos.data.remote.dto.Articulo
+import com.carlosramos.misgastos.data.remote.dto.OpcionCorta
 import com.carlosramos.misgastos.data.remote.dto.Ruta
 import com.carlosramos.misgastos.data.remote.dto.Tienda
 import com.carlosramos.misgastos.data.repository.FinanzasRepository
@@ -116,7 +117,7 @@ data class ListaEstado(
     val confirmarSobregiro: String? = null,
     // Ruta
     val ruta: Ruta? = null,
-    val productos: List<Producto> = emptyList()
+    val articulos: List<Articulo> = emptyList()
 )
 
 @HiltViewModel
@@ -155,8 +156,8 @@ class ListaCompraViewModel @Inject constructor(private val repo: FinanzasReposit
         aplicar(r, (r as? Resultado.Ok)?.let { "Agregado." })
         if (r is Resultado.Ok) alTerminar()
     }
-    fun cargarProductos() = viewModelScope.launch {
-        (repo.productos() as? Resultado.Ok)?.let { _estado.value = _estado.value.copy(productos = it.datos.data.filter { p -> p.activo }) }
+    fun cargarArticulos() = viewModelScope.launch {
+        (repo.articulos() as? Resultado.Ok)?.let { _estado.value = _estado.value.copy(articulos = it.datos.data.filter { a -> a.activo }) }
     }
     fun faltantes() = viewModelScope.launch { aplicar(repo.agregarFaltantes(id), "Se agregó lo que falta.") }
     fun terminar() = viewModelScope.launch {
@@ -297,7 +298,7 @@ fun ListaCompraScreen(onVolver: () -> Unit, viewModel: ListaCompraViewModel = hi
                 if (l.abierta) item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { viewModel.cargarProductos(); agregando = true }, modifier = Modifier.weight(1f)) { Text("Agregar") }
+                            OutlinedButton(onClick = { viewModel.cargarArticulos(); agregando = true }, modifier = Modifier.weight(1f)) { Text("Agregar") }
                             OutlinedButton(onClick = { viewModel.faltantes() }, modifier = Modifier.weight(1f)) { Text("Lo que falta") }
                         }
                         Button(onClick = { confirmarTerminar = true }, modifier = Modifier.fillMaxWidth()) { Text("Terminar compra") }
@@ -308,7 +309,7 @@ fun ListaCompraScreen(onVolver: () -> Unit, viewModel: ListaCompraViewModel = hi
         }
     }
 
-    if (agregando) HojaAgregar(estado.productos, { agregando = false }) { body -> viewModel.agregar(body) { agregando = false } }
+    if (agregando) HojaAgregar(estado.articulos, { agregando = false }) { body -> viewModel.agregar(body) { agregando = false } }
     precioDe?.let { item ->
         var precio by remember(item) { mutableStateOf(item.precio.orEmpty()) }
         AlertDialog(onDismissRequest = { precioDe = null }, title = { Text("Precio c/u") },
@@ -405,11 +406,18 @@ private fun FilaItem(item: ItemLista, l: ListaCompra, enviando: Boolean, vm: Lis
                     modifier = Modifier.clickable(enabled = editable, onClick = onPrecio))
                 item.tienda?.let { Text(" · en $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
+            // La opción que se lleva (si el artículo acepta varias)
+            if (item.comprado && item.opciones.size > 1) Box(Modifier.padding(start = 46.dp)) {
+                if (editable) Desplegable("¿Cuál llevas?", item.opciones.map<OpcionCorta, Pair<Int?, String>> { it.id to it.nombre }, item.productoId,
+                    { id -> if (id != null && id != item.productoId) vm.cambiar(item, ItemCambio(productoId = id)) })
+                else item.opcion?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium) }
+            }
             if (!item.comprado && item.comparacion.isNotEmpty()) Column(Modifier.padding(start = 46.dp)) {
-                item.comparacion.forEachIndexed { i, c ->
-                    val mejor = i == 0 && item.comparacion.size > 1
+                val varias = item.opciones.size > 1
+                item.comparacion.forEach { c ->
+                    val mejor = c.sugerida && item.comparacion.size > 1
                     Row {
-                        Text(c.tienda, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(listOfNotNull(c.opcion.takeIf { varias }, c.tienda, c.porMedida).joinToString(" · "), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                             fontWeight = if (mejor) FontWeight.SemiBold else null, color = if (mejor) Semantica.ingreso else MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("${Formato.dinero(c.porUnidad)}  ${c.cuando}", style = MaterialTheme.typography.bodySmall,
                             color = if (mejor) Semantica.ingreso else if (c.viejo) Semantica.aviso else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -421,15 +429,15 @@ private fun FilaItem(item: ItemLista, l: ListaCompra, enviando: Boolean, vm: Lis
 }
 
 @Composable
-private fun HojaAgregar(productos: List<Producto>, onCerrar: () -> Unit, onAgregar: (ItemBody) -> Unit) {
+private fun HojaAgregar(articulos: List<Articulo>, onCerrar: () -> Unit, onAgregar: (ItemBody) -> Unit) {
     var producto by remember { mutableStateOf<Int?>(null) }
     var texto by remember { mutableStateOf("") }
     var cantidad by remember { mutableStateOf("") }
     HojaFormulario("Agregar a la lista", "Agregar", false, onCerrar, {
         val c = cantidad.toIntOrNull()
-        if (producto != null) onAgregar(ItemBody(productoId = producto, cantidad = c)) else if (texto.isNotBlank()) onAgregar(ItemBody(descripcion = texto.trim(), cantidad = c))
+        if (producto != null) onAgregar(ItemBody(articuloId = producto, cantidad = c)) else if (texto.isNotBlank()) onAgregar(ItemBody(descripcion = texto.trim(), cantidad = c))
     }) {
-        Desplegable("De tu despensa", productos.map<Producto, Pair<Int?, String>> { it.id to it.nombreCompleto }, producto, { producto = it; texto = "" })
+        Desplegable("De tu despensa (ej. Cereal)", articulos.map<Articulo, Pair<Int?, String>> { it.id to it.nombre }, producto, { producto = it; texto = "" })
         Text("o anota algo que no está en tu despensa", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(texto, { texto = it.take(200); if (it.isNotBlank()) producto = null }, label = { Text("Ej. Piñata para el cumpleaños") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(cantidad, { cantidad = it.filter { c -> c.isDigit() }.take(3) }, label = { Text("Cantidad") },
@@ -531,7 +539,7 @@ private fun HojaRuta(ruta: Ruta, tiendas: List<Tienda>, onCerrar: () -> Unit, on
                     if (tiendas.any { it.id == p.tiendaId }) TextButton(onClick = { onEstoyAqui(p.tiendaId) }) { Text("Estoy aquí") }
                 }
                 p.items.forEach { i ->
-                    Row { Text("${i.descripcion} × ${i.cantidad}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Row { Text("${i.descripcion} × ${i.cantidad}" + (i.opcion?.takeIf { it != i.descripcion }?.let { "\nLleva: $it" } ?: "") + (i.porMedida?.let { " · $it" } ?: ""), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                         Text("${Formato.dinero(i.subtotal)} (${i.cuando})", style = MaterialTheme.typography.bodySmall, color = if (i.viejo) Semantica.aviso else Color.Unspecified) }
                 }
                 HorizontalDivider()
