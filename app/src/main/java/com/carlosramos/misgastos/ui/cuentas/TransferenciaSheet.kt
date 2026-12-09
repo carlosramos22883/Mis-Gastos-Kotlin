@@ -66,12 +66,13 @@ class TransferenciaViewModel @Inject constructor(private val repo: FinanzasRepos
     private val _form = MutableStateFlow(FormTransferencia())
     val form = _form.asStateFlow()
 
-    /** origen/destino: "efectivo" | "cuenta:{id}" | "tarjeta:{id}" (avance, solo origen). */
+    /** origen/destino: "efectivo" | "cuenta:{id}" | "tarjeta:{id}" (como origen es un avance; como destino, un abono). */
     fun iniciar(origen: String?, destino: String?) = viewModelScope.launch {
         val comunes = (repo.comunes() as? Resultado.Ok)?.datos
         when (val r = repo.opcionesTransferencia()) {
             is Resultado.Ok -> {
-                val o = origen ?: "efectivo"
+                // Un abono a la tarjeta propone pagar desde la primera cuenta (o el efectivo si no hay)
+                val o = origen ?: r.datos.origenes.firstOrNull { destino?.startsWith("tarjeta:") == true && it.valor.startsWith("cuenta:") }?.valor ?: "efectivo"
                 val d = destino ?: r.datos.destinos.firstOrNull { it.valor != o }?.valor
                 _form.value = FormTransferencia(opciones = r.datos, comunes = comunes, origen = o, destino = d, userId = comunes?.usuarioId)
             }
@@ -89,6 +90,7 @@ class TransferenciaViewModel @Inject constructor(private val repo: FinanzasRepos
             if (f.origen == null) put("origen", "Elige de dónde sale.")
             if (f.destino == null) put("destino", "Elige a dónde va.")
             if (f.origen != null && f.origen == f.destino) put("destino", "El destino debe ser distinto del origen.")
+            if (f.origen?.startsWith("tarjeta:") == true && f.destino?.startsWith("tarjeta:") == true) put("destino", "Para pagar una tarjeta con otra, paga su estado de cuenta desde Compromisos.")
             if (!Formato.montoValido(f.monto)) put("monto", "Monto positivo con máximo dos decimales.")
         }
         if (errores.isNotEmpty()) { _form.value = f.copy(errores = errores); return }
@@ -103,7 +105,7 @@ class TransferenciaViewModel @Inject constructor(private val repo: FinanzasRepos
     }
 }
 
-/** Mover dinero entre efectivo y cuentas; desde una tarjeta es un avance. */
+/** Mover dinero entre efectivo y cuentas; desde una tarjeta es un avance y hacia una tarjeta, un abono. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransferenciaSheet(
@@ -135,7 +137,12 @@ fun TransferenciaSheet(
                     "Es un avance de efectivo: queda como deuda en la tarjeta y suele cobrar comisión e intereses desde el primer día.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Desplegable("Hacia", opciones.destinos.filter { it.valor != f.origen }.map(etiqueta), f.destino, { viewModel.cambiar(f.copy(destino = it)) }, error = f.errores["destino"])
+                val desdeTarjeta = f.origen?.startsWith("tarjeta:") == true
+                Desplegable("Hacia", opciones.destinos.filter { it.valor != f.origen && !(desdeTarjeta && it.valor.startsWith("tarjeta:")) }.map(etiqueta), f.destino, { viewModel.cambiar(f.copy(destino = it)) }, error = f.errores["destino"])
+                if (f.destino?.startsWith("tarjeta:") == true) Text(
+                    "Es un abono: sube el disponible de la tarjeta aunque no tengas estado de cuenta pendiente y se descuenta del próximo corte.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 OutlinedTextField(
                     value = f.monto, onValueChange = { viewModel.cambiar(f.copy(monto = it.replace(',', '.').filter { c -> c.isDigit() || c == '.' })) },
                     label = { Text("Monto") }, prefix = { Text("$ ") }, singleLine = true,

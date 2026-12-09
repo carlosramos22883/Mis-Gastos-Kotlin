@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -176,6 +177,7 @@ class TarjetaDetalleViewModel @Inject constructor(
 
     fun abrir(m: MovimientoTarjeta) {
         when {
+            m.transferenciaId != null && m.tipo == "credito" -> avisar("Es un abono: se elimina desde la cuenta o el efectivo de donde salió (su transferencia).")
             m.transferenciaId != null -> avisar("Es un avance: se elimina desde la cuenta o el efectivo al que fue (su transferencia).")
             m.gestionadoEn != null -> avisar("Este movimiento se modifica desde ${m.gestionadoEn}.")
             !m.editable -> avisar("Ya está en un estado de cuenta: no se modifica.")
@@ -295,6 +297,7 @@ fun TarjetaDetalleScreen(onVolver: () -> Unit, onAbrirCompromiso: (Int) -> Unit,
     var borrarCargo by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     var avance by remember { mutableStateOf(false) }
+    var abono by remember { mutableStateOf(false) }
     LaunchedEffect(estado.mensaje) { estado.mensaje?.let { snackbar.showSnackbar(it); viewModel.mensajeVisto() } }
     val d = estado.detalle
     LaunchedEffect(Unit) { if (estado.detalle != null) viewModel.cargar() }
@@ -312,6 +315,7 @@ fun TarjetaDetalleScreen(onVolver: () -> Unit, onAbrirCompromiso: (Int) -> Unit,
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             if (d?.tarjeta?.activo == true) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SmallFloatingActionButton(onClick = { abono = true }) { Icon(Icons.Default.Payments, contentDescription = "Abonar a la tarjeta") }
                 if (d.tarjeta.permiteAvances) SmallFloatingActionButton(onClick = { avance = true }) { Icon(Icons.Default.SwapHoriz, contentDescription = "Avance de efectivo") }
                 FloatingActionButton(onClick = viewModel::nuevo) { Icon(Icons.Default.Add, contentDescription = "Registrar compra o cargo") }
             }
@@ -473,6 +477,11 @@ fun TarjetaDetalleScreen(onVolver: () -> Unit, onAbrirCompromiso: (Int) -> Unit,
     if (avance) TransferenciaSheet(
         onCerrar = { avance = false }, onHecho = { avance = false; viewModel.avisar("Avance registrado."); viewModel.cargar() },
         origen = "tarjeta:${viewModel.tarjetaId}", destino = "efectivo"
+    )
+    // Pagarle a la tarjeta sin estado de cuenta pendiente: sube el disponible y baja el próximo corte
+    if (abono) TransferenciaSheet(
+        onCerrar = { abono = false }, onHecho = { abono = false; viewModel.avisar("Abono registrado."); viewModel.cargar() },
+        destino = "tarjeta:${viewModel.tarjetaId}"
     )
 }
 
