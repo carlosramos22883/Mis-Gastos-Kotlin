@@ -60,6 +60,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.carlosramos.misgastos.ui.contactos.BotonMeLoDebe
+import com.carlosramos.misgastos.ui.contactos.HojaMeLoDebe
 import com.carlosramos.misgastos.data.remote.dto.CicloEfectivo
 import com.carlosramos.misgastos.data.remote.dto.Cuenta
 import com.carlosramos.misgastos.data.remote.dto.MovimientoCuenta
@@ -210,6 +212,7 @@ fun CuentaDetalleScreen(onVolver: () -> Unit, onEditar: (Int) -> Unit, viewModel
     var transferir by remember { mutableStateOf(false) }
     var borrarTransferencia by remember { mutableStateOf<TransferenciaMini?>(null) }
     LaunchedEffect(estado.mensaje) { estado.mensaje?.let { snackbar.showSnackbar(it); viewModel.mensajeVisto() } }
+    HojaMeLoDebe(hiltViewModel()) { viewModel.avisar(it); viewModel.cargar() }
     val c = estado.cuenta
     LaunchedEffect(Unit) { if (estado.cuenta != null) viewModel.cargar() }
 
@@ -308,6 +311,8 @@ private fun Cifra(etiqueta: String, valor: String, modifier: Modifier) {
 
 @Composable
 private fun Lista(estado: CuentaEstado, vm: CuentaDetalleViewModel, onTransferencia: (TransferenciaMini) -> Unit) {
+    // La misma instancia que la hoja de la pantalla (mismo dueño en la navegación)
+    val meLoDebe: com.carlosramos.misgastos.ui.contactos.MeLoDebeViewModel = hiltViewModel()
     val lista = rememberLazyListState()
     val alFinal by remember { derivedStateOf { lista.layoutInfo.visibleItemsInfo.lastOrNull()?.index == lista.layoutInfo.totalItemsCount - 1 } }
     LaunchedEffect(alFinal) { if (alFinal) vm.cargarMas() }
@@ -321,7 +326,7 @@ private fun Lista(estado: CuentaEstado, vm: CuentaDetalleViewModel, onTransferen
                     modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
             }
             items(movimientos, key = { it.id }) { m ->
-                FilaMovimiento(m, miembros[m.userId]) {
+                FilaMovimiento(m, miembros[m.userId], m.vinculable.takeIf { it }?.let { { meLoDebe.abrir("cuenta", m.id, m.fecha, m.descripcion, m.monto, m.contacto?.id) } }) {
                     when {
                         m.transferencia != null -> onTransferencia(m.transferencia)
                         m.editable -> vm.editar(m)
@@ -336,7 +341,7 @@ private fun Lista(estado: CuentaEstado, vm: CuentaDetalleViewModel, onTransferen
 }
 
 @Composable
-private fun FilaMovimiento(m: MovimientoCuenta, quien: String?, onClick: () -> Unit) {
+private fun FilaMovimiento(m: MovimientoCuenta, quien: String?, onMeLoDebe: (() -> Unit)?, onClick: () -> Unit) {
     val ingreso = m.tipo == "ingreso"
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (m.transferencia != null || (m.categoria == null && m.contacto == null)) {
@@ -352,6 +357,7 @@ private fun FilaMovimiento(m: MovimientoCuenta, quien: String?, onClick: () -> U
             Text(listOfNotNull(m.categoria?.nombre, m.contacto?.nombre, quien, m.gestionadoEn).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
+        onMeLoDebe?.let { BotonMeLoDebe(it) }
         if (!m.editable && m.transferencia == null) Icon(Icons.Default.Lock, contentDescription = "No se modifica aquí", tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(14.dp))
         Text((if (ingreso) "+" else "−") + Formato.dinero(m.monto), color = if (ingreso) Semantica.ingreso else Semantica.egreso, fontWeight = FontWeight.SemiBold)
     }

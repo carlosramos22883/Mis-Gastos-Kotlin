@@ -370,6 +370,8 @@ interface FinanzasApi {
     @DELETE("eventos/{id}") suspend fun eliminarEvento(@Path("id") id: Int): Response<Unit>
     /** Solo un contacto sin historial (deudas, préstamos, compromisos o movimientos); si no, 422: desactivarlo. */
     @DELETE("contactos/{id}") suspend fun eliminarContacto(@Path("id") id: Int): Response<Unit>
+    /** «Me lo debe»: clase efectivo | cuenta | tarjeta; contacto_id (id o "nuevo:Nombre"), descripcion, monto, comentario. */
+    @POST("movimientos/{clase}/{id}/deuda") suspend fun vincularMovimiento(@Path("clase") clase: String, @Path("id") id: Int, @Body body: Map<String, String?>): Response<Unit>
     @retrofit2.http.Streaming
     @GET("eventos/{id}/imagen") suspend fun imagenEvento(@Path("id") id: Int): Response<okhttp3.ResponseBody>
     @Multipart

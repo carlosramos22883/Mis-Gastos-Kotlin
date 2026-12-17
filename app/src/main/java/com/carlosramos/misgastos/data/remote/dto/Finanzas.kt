@@ -215,7 +215,9 @@ data class MovimientoEfectivo(
     val categoria: CategoriaMini?,
     @SerializedName("compromiso_id") val compromisoId: Int?,
     @SerializedName("es_saldo_arrastrado") val esSaldoArrastrado: Boolean,
-    val editable: Boolean
+    val editable: Boolean,
+    /** «Me lo debe»: un gasto propio que se puede ligar a una deuda de un contacto. */
+    val vinculable: Boolean = false
 )
 
 data class PaginaEfectivo(
@@ -717,7 +719,9 @@ data class MovimientoCuenta(
     @SerializedName("compromiso_id") val compromisoId: Int?,
     val transferencia: TransferenciaMini?,
     @SerializedName("gestionado_en") val gestionadoEn: String?,
-    val editable: Boolean
+    val editable: Boolean,
+    /** «Me lo debe»: un gasto propio que se puede ligar a una deuda de un contacto. */
+    val vinculable: Boolean = false
 )
 
 data class ResumenCuenta(
@@ -808,7 +812,9 @@ data class MovimientoTarjeta(
     val categoria: CategoriaMini?,
     @SerializedName("transferencia_id") val transferenciaId: Int?,
     @SerializedName("gestionado_en") val gestionadoEn: String?,
-    val editable: Boolean
+    val editable: Boolean,
+    /** «Me lo debe»: un gasto propio que se puede ligar a una deuda de un contacto. */
+    val vinculable: Boolean = false
 )
 
 data class LineaPorFacturar(
@@ -971,7 +977,9 @@ data class MovimientoTarjetaBody(
     @SerializedName("user_id") val userId: Int?,
     @SerializedName("contacto_id") val contactoId: String?,
     val presupuesto: String? = null,
-    val traspasos: List<TraspasoBody>? = null
+    val traspasos: List<TraspasoBody>? = null,
+    /** Solo al registrar una compra: la hizo el contacto y queda como deuda suya («Me lo debe»). */
+    @SerializedName("me_lo_debe") val meLoDebe: Boolean? = null
 )
 
 /**

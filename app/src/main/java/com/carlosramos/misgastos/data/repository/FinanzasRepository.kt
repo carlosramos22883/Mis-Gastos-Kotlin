@@ -224,6 +224,7 @@ class FinanzasRepository @Inject constructor(
         llamar { if (id == null) api.crearEvento(body) else api.editarEvento(id, body) }.datos()
     suspend fun eliminarEvento(id: Int) = llamarSinCuerpo { api.eliminarEvento(id) }
     suspend fun eliminarContacto(id: Int) = llamarSinCuerpo { api.eliminarContacto(id) }
+    suspend fun vincularMovimiento(clase: String, id: Int, body: Map<String, String?>) = llamarSinCuerpo { api.vincularMovimiento(clase, id, body) }
     /** Foto de la cuenta (JPEG ya reducido con Imagen.reducida). */
     suspend fun subirFotoEvento(id: Int, jpeg: ByteArray) =
         llamar { api.subirFotoEvento(id, okhttp3.MultipartBody.Part.createFormData("foto", "cuenta.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))) }.datos()

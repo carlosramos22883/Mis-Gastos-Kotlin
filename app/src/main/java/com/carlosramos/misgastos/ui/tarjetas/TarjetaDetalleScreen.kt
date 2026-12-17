@@ -65,6 +65,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.carlosramos.misgastos.ui.contactos.BotonMeLoDebe
+import com.carlosramos.misgastos.ui.contactos.HojaMeLoDebe
 import com.carlosramos.misgastos.data.remote.dto.CargoFijo
 import com.carlosramos.misgastos.data.remote.dto.CargoFijoBody
 import com.carlosramos.misgastos.data.remote.dto.EstadoCuenta
@@ -107,6 +109,8 @@ data class FormMovTarjeta(
     val comentario: String = "",
     val userId: Int? = null,
     val contactoId: Int? = null,
+    /** «Me lo debe»: la compra la hizo el contacto (solo al registrarla). */
+    val meLoDebe: Boolean = false,
     val guardando: Boolean = false,
     val errores: Map<String, String> = emptyMap(),
     val error: String? = null,
@@ -205,7 +209,8 @@ class TarjetaDetalleViewModel @Inject constructor(
             val body = MovimientoTarjetaBody(
                 f.tipo, f.descripcion.trim(), f.monto, f.fecha, if (f.tipo == "compra") cuotas else null,
                 if (f.tipo == "credito") null else f.categoriaId, f.comentario.trim().ifBlank { null }, f.userId, f.contactoId?.toString(),
-                decision?.modo ?: "revisar", decision?.traspasos
+                decision?.modo ?: "revisar", decision?.traspasos,
+                meLoDebe = (f.id == null && f.tipo == "compra" && f.contactoId != null && f.meLoDebe).takeIf { it }
             )
             when (val r = repo.guardarMovimientoTarjeta(tarjetaId, f.id, body)) {
                 is Resultado.Ok -> { _form.value = null; avisar(if (f.id == null) "Movimiento registrado." else "Movimiento actualizado."); cargar() }
@@ -296,6 +301,8 @@ fun TarjetaDetalleScreen(onVolver: () -> Unit, onAbrirCompromiso: (Int) -> Unit,
     val intereses by viewModel.intereses.collectAsStateWithLifecycle()
     var borrarCargo by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+    val meLoDebe: com.carlosramos.misgastos.ui.contactos.MeLoDebeViewModel = hiltViewModel()
+    HojaMeLoDebe(meLoDebe) { viewModel.avisar(it); viewModel.cargar() }
     var avance by remember { mutableStateOf(false) }
     var abono by remember { mutableStateOf(false) }
     LaunchedEffect(estado.mensaje) { estado.mensaje?.let { snackbar.showSnackbar(it); viewModel.mensajeVisto() } }
@@ -356,7 +363,9 @@ fun TarjetaDetalleScreen(onVolver: () -> Unit, onAbrirCompromiso: (Int) -> Unit,
                 item {
                     Seccion("Movimientos sin facturar") {
                         if (d.movimientos.isEmpty()) Text("Nada desde el ${Formato.fechaCorta(d.periodoAbierto.desde)}.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        d.movimientos.forEach { m -> FilaMovTarjeta(m, miembros[m.userId]) { viewModel.abrir(m) } }
+                        d.movimientos.forEach { m ->
+                            FilaMovTarjeta(m, miembros[m.userId], m.vinculable.takeIf { it }?.let { { meLoDebe.abrir("tarjeta", m.id, m.fecha, m.descripcion, m.monto, m.contacto?.id) } }) { viewModel.abrir(m) }
+                        }
                     }
                 }
                 if (d.enCuotas.isNotEmpty()) item {
@@ -486,7 +495,7 @@ fun TarjetaDetalleScreen(onVolver: () -> Unit, onAbrirCompromiso: (Int) -> Unit,
 }
 
 @Composable
-private fun FilaMovTarjeta(m: MovimientoTarjeta, quien: String?, onClick: () -> Unit) {
+private fun FilaMovTarjeta(m: MovimientoTarjeta, quien: String?, onMeLoDebe: (() -> Unit)?, onClick: () -> Unit) {
     val abono = m.tipo == "credito"
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(m.contacto?.fotoUrl, m.contacto?.nombre ?: m.categoria?.nombre ?: m.tipoTexto, Formato.color(m.categoria?.color, MaterialTheme.colorScheme.secondaryContainer), tamano = 34.dp)
@@ -499,6 +508,7 @@ private fun FilaMovTarjeta(m: MovimientoTarjeta, quien: String?, onClick: () -> 
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
             )
         }
+        onMeLoDebe?.let { BotonMeLoDebe(it) }
         if (!m.editable) Icon(Icons.Default.Lock, contentDescription = "No se modifica aquí", tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(14.dp))
         Text((if (abono) "−" else "") + Formato.dinero(m.monto), color = if (abono) Semantica.ingreso else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
     }
@@ -555,6 +565,10 @@ private fun FormularioTarjeta(f: FormMovTarjeta, comunes: Comunes, desde: String
                 "¿Con quién? (opcional)",
                 listOf<Pair<Int?, String>>(null to "Nadie") + comunes.contactos.filter { it.activo || it.id == f.contactoId }.map { it.id to it.nombreCompleto },
                 f.contactoId, { vm.cambiar(f.copy(contactoId = it)) }, error = f.errores["contacto_id"]
+            )
+            if (f.id == null && f.tipo == "compra" && f.contactoId != null) com.carlosramos.misgastos.ui.altas.FilaInterruptor(
+                "Me lo debe", f.meLoDebe, { vm.cambiar(f.copy(meLoDebe = it)) },
+                "La compra la hizo esta persona (le prestaste la tarjeta): queda como deuda suya y no cuenta como gasto tuyo."
             )
             OutlinedTextField(value = f.comentario, onValueChange = { vm.cambiar(f.copy(comentario = it)) }, label = { Text("Comentario (opcional)") }, modifier = Modifier.fillMaxWidth())
             f.error?.takeIf { f.errores.isEmpty() }?.let { Text(it, color = MaterialTheme.colorScheme.error) }

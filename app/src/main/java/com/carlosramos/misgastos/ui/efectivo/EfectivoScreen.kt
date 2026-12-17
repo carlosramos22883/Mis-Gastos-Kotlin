@@ -69,6 +69,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.carlosramos.misgastos.ui.contactos.BotonMeLoDebe
+import com.carlosramos.misgastos.ui.contactos.HojaMeLoDebe
 import com.carlosramos.misgastos.data.remote.dto.MovimientoEfectivo
 import com.carlosramos.misgastos.data.repository.Comunes
 import com.carlosramos.misgastos.ui.common.Avatar
@@ -89,6 +91,7 @@ fun EfectivoScreen(viewModel: EfectivoViewModel = hiltViewModel()) {
     val snackbar = remember { SnackbarHostState() }
     var transferir by remember { mutableStateOf(false) }
     LaunchedEffect(estado.mensaje) { estado.mensaje?.let { snackbar.showSnackbar(it); viewModel.mensajeVisto() } }
+    HojaMeLoDebe(hiltViewModel()) { viewModel.avisar(it); viewModel.cargar() }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -166,6 +169,8 @@ private fun Cifra(etiqueta: String, valor: String, modifier: Modifier, negrita: 
 
 @Composable
 private fun Lista(estado: EfectivoEstado, vm: EfectivoViewModel) {
+    // La misma instancia que la hoja de la pantalla (mismo dueño en la navegación)
+    val meLoDebe: com.carlosramos.misgastos.ui.contactos.MeLoDebeViewModel = hiltViewModel()
     val lista = rememberLazyListState()
     val alFinal by remember { derivedStateOf { lista.layoutInfo.visibleItemsInfo.lastOrNull()?.index == lista.layoutInfo.totalItemsCount - 1 } }
     LaunchedEffect(alFinal) { if (alFinal) vm.cargarMas() }
@@ -182,14 +187,16 @@ private fun Lista(estado: EfectivoEstado, vm: EfectivoViewModel) {
                     modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp)
                 )
             }
-            items(movimientos, key = { it.id }) { m -> FilaMovimiento(m, miembros[m.userId]) { vm.editar(m) } }
+            items(movimientos, key = { it.id }) { m ->
+                FilaMovimiento(m, miembros[m.userId], m.vinculable.takeIf { it }?.let { { meLoDebe.abrir("efectivo", m.id, m.fecha, m.descripcion, m.monto, m.contacto?.id) } }) { vm.editar(m) }
+            }
         }
         if (estado.cargandoMas) item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) } }
     }
 }
 
 @Composable
-private fun FilaMovimiento(m: MovimientoEfectivo, quien: String?, onClick: () -> Unit) {
+private fun FilaMovimiento(m: MovimientoEfectivo, quien: String?, onMeLoDebe: (() -> Unit)?, onClick: () -> Unit) {
     val ingreso = m.tipo == "ingreso"
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (m.contacto == null && m.categoria == null) {
@@ -207,6 +214,7 @@ private fun FilaMovimiento(m: MovimientoEfectivo, quien: String?, onClick: () ->
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
             )
         }
+        onMeLoDebe?.let { BotonMeLoDebe(it) }
         if (!m.editable) Icon(Icons.Default.Lock, contentDescription = "Se modifica desde su módulo", tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(14.dp).padding(end = 2.dp))
         Text(
             (if (ingreso) "+" else "−") + Formato.dinero(m.monto),
