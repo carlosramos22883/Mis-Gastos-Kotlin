@@ -220,7 +220,7 @@ class CompromisoDetalleViewModel @Inject constructor(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CompromisoDetalleScreen(onVolver: () -> Unit, onEditar: (Int) -> Unit, onEditarSerie: (Int) -> Unit = {}, onAbrirTarjeta: (Int) -> Unit = {}, viewModel: CompromisoDetalleViewModel = hiltViewModel()) {
+fun CompromisoDetalleScreen(onVolver: () -> Unit, onEditar: (Int) -> Unit, onEditarSerie: (Int) -> Unit = {}, onAbrirTarjeta: (Int) -> Unit = {}, onAbrirEvento: (Int) -> Unit = {}, viewModel: CompromisoDetalleViewModel = hiltViewModel()) {
     val estado by viewModel.estado.collectAsStateWithLifecycle()
     estado.cubrir?.let { exceso -> DialogoCubrirPresupuesto(exceso, manual = true, onDecidir = { viewModel.cubrir(it) }, onCancelar = { viewModel.cerrarCubrir() }) }
     estado.reparto?.let { r -> DialogoCubrirPresupuesto(r, manual = true, repartir = true, onDecidir = { viewModel.repartir(it) }, onCancelar = { viewModel.cerrarReparto() }) }
@@ -308,13 +308,19 @@ fun CompromisoDetalleScreen(onVolver: () -> Unit, onEditar: (Int) -> Unit, onEdi
                 c.comentario?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 // El estado de cuenta de una tarjeta: su detalle está en la tarjeta
                 c.tarjeta?.let { t -> OutlinedButton(onClick = { onAbrirTarjeta(t.id) }, modifier = Modifier.fillMaxWidth()) { Text("Ver la tarjeta ${t.nombre ?: ""}") } }
+                // La parte del hogar en un evento que pagó otra persona: se mantiene desde el evento
+                c.eventoId?.let { ev ->
+                    Text("Es la parte de tu hogar en un evento que pagó ${c.contacto?.nombre ?: "otra persona"}. Se actualiza al marcar en el evento quién ya le pagó; al pagarlo aquí, cada miembro queda pagado en el evento.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = { onAbrirEvento(ev) }, modifier = Modifier.fillMaxWidth()) { Text("Ver el evento") }
+                }
                 if (!c.abonos.isNullOrEmpty()) Seccion("Pagos en efectivo") {
                     c.abonos.forEach { FilaValor("${Formato.fechaCorta(it.fecha)} · ${it.descripcion}", Formato.dinero(it.monto)) }
                 }
                 if (c.estado == "pendiente") {
                     if (c.esPresupuesto != true) Button(onClick = viewModel::abrirPago, modifier = Modifier.fillMaxWidth()) { Text("Pagar") }
-                    if (c.tarjeta == null) OutlinedButton(onClick = { onEditar(c.id) }, modifier = Modifier.fillMaxWidth()) { Text("Editar este pago") }
-                    OutlinedButton(onClick = { cancelar = false }, enabled = !estado.ocupado, modifier = Modifier.fillMaxWidth()) { Text("Cancelar este pago") }
+                    if (c.tarjeta == null && c.eventoId == null) OutlinedButton(onClick = { onEditar(c.id) }, modifier = Modifier.fillMaxWidth()) { Text("Editar este pago") }
+                    if (c.eventoId == null) OutlinedButton(onClick = { cancelar = false }, enabled = !estado.ocupado, modifier = Modifier.fillMaxWidth()) { Text("Cancelar este pago") }
                     if (c.recurrente != null) OutlinedButton(onClick = { onEditarSerie(c.id) }, modifier = Modifier.fillMaxWidth()) { Text("Editar la serie (${c.recurrente.descripcionFrecuencia ?: c.recurrente.frecuencia})") }
                     if (c.recurrente?.activo == true) OutlinedButton(onClick = { cancelar = true }, enabled = !estado.ocupado, modifier = Modifier.fillMaxWidth()) {
                         Text("Cancelar la serie", color = MaterialTheme.colorScheme.error)

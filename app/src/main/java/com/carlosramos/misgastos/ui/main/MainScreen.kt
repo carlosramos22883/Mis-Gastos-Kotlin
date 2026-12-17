@@ -172,7 +172,7 @@ fun MainScreen(onCerrarSesion: () -> Unit, viewModel: MainViewModel = hiltViewMo
             }
             composable("compromiso/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) {
                 CompromisoDetalleScreen(onVolver = { nav.popBackStack() }, onEditar = { nav.navigate("compromiso-form/$it") }, onEditarSerie = { nav.navigate("compromiso-form/$it?serie=true") },
-                    onAbrirTarjeta = { nav.navigate("tarjeta/$it") })
+                    onAbrirTarjeta = { nav.navigate("tarjeta/$it") }, onAbrirEvento = { nav.navigate("evento/$it") })
             }
             composable("tarjetas") { TarjetasScreen(onAbrir = { nav.navigate("tarjeta/$it") }, onNueva = { nav.navigate("tarjeta-form/0") }) }
             composable("tarjeta/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) {

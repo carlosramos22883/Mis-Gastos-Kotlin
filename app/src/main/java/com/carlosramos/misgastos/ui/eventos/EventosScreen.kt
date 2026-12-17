@@ -293,7 +293,10 @@ fun EventoDetalleScreen(onVolver: () -> Unit, onEditar: (Int) -> Unit, onElimina
                         FilaValor("Pagó la cuenta", e.pagador?.nombre.orEmpty())
                         FilaValor("Consumo", Formato.dinero(e.subtotal))
                         FilaValor("Propina", Formato.dinero(e.propina))
+                        if (e.cargos.num() > 0) FilaValor("Cargos (envío y servicio)", Formato.dinero(e.cargos))
+                        if (e.promocion.num() > 0) FilaValor("Promoción", "−" + Formato.dinero(e.promocion), colorValor = Semantica.ingreso)
                         FilaValor("Total", Formato.dinero(e.total), negrita = true)
+                        e.explicacion.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         if (e.pagoElHogar) FilaValor("Te falta cobrar", Formato.dinero(e.porCobrar), colorValor = if (e.porCobrar.num() > 0) Semantica.egreso else Semantica.ingreso, negrita = true)
                     }
                 }
@@ -345,6 +348,8 @@ private fun TarjetaParticipante(e: Evento, p: ParticipanteEvento, onCobrar: (Par
             if (abierto) {
                 p.detalle.forEach { d -> FilaValor(if (d.compartido) "${d.descripcion} (compartido)" else "${if (d.cantidad > 1) "${d.cantidad}× " else ""}${d.descripcion}", Formato.dinero(d.monto)) }
                 if (p.propina.num() > 0) FilaValor("Propina", Formato.dinero(p.propina))
+                if (p.cargos.num() > 0) FilaValor("Cargos", Formato.dinero(p.cargos))
+                if (p.promocion.num() > 0) FilaValor("Promoción", "−" + Formato.dinero(p.promocion), colorValor = Semantica.ingreso)
                 if (p.festejo.num() > 0) FilaValor("Lo del cumpleañero", Formato.dinero(p.festejo))
                 p.cobros.forEach { c -> FilaValor("Cobro del ${Formato.fechaCorta(c.fecha)}", Formato.dinero(c.monto), colorValor = Semantica.ingreso) }
                 p.fechaPago?.let { Text("Pagó el ${Formato.fechaCorta(it)}", style = MaterialTheme.typography.bodySmall, color = Semantica.ingreso) }

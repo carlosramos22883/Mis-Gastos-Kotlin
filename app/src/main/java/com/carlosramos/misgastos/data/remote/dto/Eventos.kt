@@ -18,14 +18,23 @@ data class Evento(
     val comentario: String?,
     @SerializedName("propina_tipo") val propinaTipo: String,
     @SerializedName("propina_valor") val propinaValor: String,
+    /** Envío y servicio: se dividen en partes iguales entre todos. */
+    @SerializedName("cargos_valor") val cargosValor: String = "0.00",
+    /** ninguna | todos (promocionValor repartido según el consumo de cada uno) | personas (la de cada participante) */
+    @SerializedName("promocion_tipo") val promocionTipo: String = "ninguna",
+    @SerializedName("promocion_valor") val promocionValor: String = "0.00",
     val origen: String?,
     @SerializedName("origen_valor") val origenValor: String?,
     @SerializedName("categoria_personal_id") val categoriaId: Int?,
     @SerializedName("pago_el_hogar") val pagoElHogar: Boolean,
     val subtotal: String,
     val propina: String,
+    val cargos: String = "0.00",
+    val promocion: String = "0.00",
     val total: String,
     @SerializedName("por_cobrar") val porCobrar: String,
+    /** Cómo se repartieron los cargos y la promoción, en palabras. */
+    val explicacion: List<String> = emptyList(),
     val participantes: List<ParticipanteEvento>,
     val consumos: List<ConsumoEvento>,
     @SerializedName("foto_url") val fotoUrl: String? = null
@@ -43,6 +52,9 @@ data class ParticipanteEvento(
     @SerializedName("es_pagador") val esPagador: Boolean,
     val consumo: String,
     val propina: String,
+    val cargos: String = "0.00",
+    /** Lo que se le descuenta (promoción). */
+    val promocion: String = "0.00",
     val festejo: String,
     val total: String,
     val pagado: String,
@@ -66,7 +78,8 @@ data class OpcionEvento(val valor: String, val etiqueta: String)
 /** participantes: "miembro:{id}" o id de contacto; origenes: de dónde pagar; destinos: a dónde entra un cobro. */
 data class OpcionesEvento(val participantes: List<OpcionEvento>, val origenes: List<OpcionEvento>, val destinos: List<OpcionEvento>)
 
-data class ParticipanteEventoBody(val quien: String, @SerializedName("es_festejado") val esFestejado: Boolean)
+/** promocion: lo que se le descuenta (solo con promocion_tipo = personas). */
+data class ParticipanteEventoBody(val quien: String, @SerializedName("es_festejado") val esFestejado: Boolean, val promocion: String? = null)
 
 /** cantidades: cuántos pidió cada participante, en el orden de participantes (si es compartido, sus porciones; el precio es el del producto completo). */
 data class ConsumoEventoBody(val descripcion: String, val precio: String, val compartido: Boolean, val cantidades: List<Int>)
@@ -77,6 +90,9 @@ data class EventoBody(
     val lugar: String?,
     @SerializedName("propina_tipo") val propinaTipo: String,
     @SerializedName("propina_valor") val propinaValor: String?,
+    @SerializedName("cargos_valor") val cargosValor: String?,
+    @SerializedName("promocion_tipo") val promocionTipo: String,
+    @SerializedName("promocion_valor") val promocionValor: String?,
     val participantes: List<ParticipanteEventoBody>,
     val pagador: Int,
     val consumos: List<ConsumoEventoBody>,

@@ -268,6 +268,8 @@ data class Compromiso(
     @SerializedName("user_id") val userId: Int?,
     val contacto: ContactoMini?,
     val descripcion: String,
+    /** Parte del hogar en un evento que pagó otra persona: no se edita ni se cancela; pagarlo (el total) marca a cada miembro en el evento. */
+    @SerializedName("evento_id") val eventoId: Int? = null,
     val comentario: String?,
     val monto: String,
     @SerializedName("saldo_pendiente") val saldoPendiente: String,

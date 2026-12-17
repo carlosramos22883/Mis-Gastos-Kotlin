@@ -96,7 +96,8 @@ import kotlin.math.roundToLong
 
 private const val NUEVO = "__nuevo"
 
-data class FilaParticipante(val uid: Int, val quien: String?, val nuevo: String = "", val festejado: Boolean = false)
+/** promocion: lo que se le descuenta (solo si la promoción es "a cada persona"). */
+data class FilaParticipante(val uid: Int, val quien: String?, val nuevo: String = "", val festejado: Boolean = false, val promocion: String = "")
 
 /**
  * Un producto (columna de la tabla) con su precio; cant = cuántos pidió cada participante (uid → texto). Si es
@@ -107,8 +108,8 @@ data class FilaProducto(val uid: Int, val descripcion: String = "", val precio: 
 }
 
 /** Lo de cada participante en centavos, con el mismo reparto de EventoService::calcular. */
-data class Parte(val consumo: Long, val propina: Long, val festejo: Long, val total: Long)
-data class Reparto(val subtotal: Long, val propina: Long, val total: Long, val festejo: Long, val por: Map<Int, Parte>)
+data class Parte(val consumo: Long, val propina: Long, val festejo: Long, val total: Long, val cargos: Long = 0, val promocion: Long = 0)
+data class Reparto(val subtotal: Long, val propina: Long, val total: Long, val festejo: Long, val por: Map<Int, Parte>, val cargos: Long = 0, val promocion: Long = 0)
 
 object CalculoEvento {
     private fun r6(v: Double) = Math.round(v * 1e6) / 1e6
@@ -135,8 +136,15 @@ object CalculoEvento {
         return if (producto.compartido) repartir(precio, cantidades.mapValues { it.value.toDouble() }) else cantidades.mapValues { it.value * precio }
     }
 
-    /** Propina: porcentaje del consumo de cada uno o un monto fijo dividido entre todos. Lo de los festejados se reparte entre los demás. */
-    fun calcular(participantes: List<FilaParticipante>, productos: List<FilaProducto>, propinaTipo: String, propinaValor: String): Reparto {
+    private fun centavos(texto: String) = ((texto.toDoubleOrNull() ?: 0.0) * 100).roundToLong()
+
+    /**
+     * Propina: porcentaje del consumo de cada uno o un monto fijo dividido entre todos. Cargos (envío, servicio): en partes
+     * iguales. Promoción: repartida según el consumo de cada uno (el mismo porcentaje para todos) o la de cada persona.
+     * Lo de los festejados se reparte entre los demás.
+     */
+    fun calcular(participantes: List<FilaParticipante>, productos: List<FilaProducto>, propinaTipo: String, propinaValor: String,
+                 cargosValor: String = "", promocionTipo: String = "ninguna", promocionValor: String = ""): Reparto {
         val uids = participantes.map { it.uid }
         val celdas = productos.map { montos(it, uids) }
         val consumo = uids.associateWith { u -> celdas.sumOf { it[u] ?: 0L } }
@@ -148,16 +156,25 @@ object CalculoEvento {
             else -> 0L to uids.associateWith { 0.0 }
         }
         val propinas = repartir(propina, exactas)
+        val cargo = centavos(cargosValor)
+        val cargos = if (uids.isEmpty()) emptyMap() else repartir(cargo, uids.associateWith { 1.0 })
+        val promos = when (promocionTipo) {
+            "todos" -> if (uids.isEmpty()) emptyMap() else repartir(centavos(promocionValor), consumo.mapValues { it.value.toDouble() })
+            "personas" -> participantes.associate { it.uid to centavos(it.promocion) }
+            else -> emptyMap()
+        }
+        val promocion = uids.sumOf { promos[it] ?: 0L }
+        fun neto(u: Int) = consumo.getValue(u) + (propinas[u] ?: 0) + (cargos[u] ?: 0) - (promos[u] ?: 0)
         val festejados = participantes.filter { it.festejado }.map { it.uid }
         val pagan = uids - festejados.toSet()
-        val festejo = festejados.sumOf { consumo.getValue(it) + (propinas[it] ?: 0) }
+        val festejo = festejados.sumOf { neto(it) }
         val exceso = uids.associateWith { (propinas[it] ?: 0) - exactas.getValue(it) }
         val aportes = if (pagan.isEmpty()) emptyMap() else repartir(festejo, pagan.associateWith { 1.0 }, exceso)
         val por = uids.associateWith {
             val c = consumo.getValue(it); val p = propinas[it] ?: 0; val f = aportes[it] ?: 0
-            Parte(c, p, f, if (it in festejados) 0 else c + p + f)
+            Parte(c, p, f, if (it in festejados) 0 else neto(it) + f, cargos[it] ?: 0, promos[it] ?: 0)
         }
-        return Reparto(subtotal, propina, subtotal + propina, festejo, por)
+        return Reparto(subtotal, propina, subtotal + propina + cargo - promocion, festejo, por, cargo, promocion)
     }
 }
 
@@ -173,6 +190,9 @@ data class EventoFormEstado(
     val productos: List<FilaProducto> = emptyList(),
     val propinaTipo: String = "porcentaje",
     val propinaValor: String = "10",
+    val cargosValor: String = "",
+    val promocionTipo: String = "ninguna",
+    val promocionValor: String = "",
     val origen: String? = null,
     val categoriaId: Int? = null,
     val fotoUrl: String? = null,
@@ -189,7 +209,7 @@ data class EventoFormEstado(
 ) {
     /** Pagó un miembro del hogar: se registra el pago y los contactos quedan debiendo. */
     val pagaElHogar get() = participantes.firstOrNull { it.uid == pagador }?.quien?.startsWith("miembro:") == true
-    val reparto get() = CalculoEvento.calcular(participantes, productos, propinaTipo, propinaValor)
+    val reparto get() = CalculoEvento.calcular(participantes, productos, propinaTipo, propinaValor, cargosValor, promocionTipo, promocionValor)
 }
 
 @HiltViewModel
@@ -213,9 +233,12 @@ class EventoFormViewModel @Inject constructor(private val repo: FinanzasReposito
             val uids = e.participantes.map { it.id }
             base.copy(
                 nombre = e.nombre, fecha = e.fecha, lugar = e.lugar.orEmpty(),
-                participantes = e.participantes.map { FilaParticipante(it.id, it.quien, festejado = it.esFestejado) }, pagador = e.pagador?.id,
+                participantes = e.participantes.map { FilaParticipante(it.id, it.quien, festejado = it.esFestejado, promocion = if (e.promocionTipo == "personas" && (it.promocion.toDoubleOrNull() ?: 0.0) > 0) it.promocion else "") },
+                pagador = e.pagador?.id,
                 productos = e.consumos.map { c -> FilaProducto(-c.id, c.descripcion, c.precio, c.compartido, uids.zip(c.cantidades).filter { it.second > 0 }.associate { (u, n) -> u to n.toString() }) },
                 propinaTipo = e.propinaTipo, propinaValor = if (e.propinaTipo == "ninguna") "" else e.propinaValor,
+                cargosValor = if ((e.cargosValor.toDoubleOrNull() ?: 0.0) > 0) e.cargosValor else "",
+                promocionTipo = e.promocionTipo, promocionValor = if (e.promocionTipo == "todos") e.promocionValor else "",
                 origen = e.origenValor ?: base.origen, categoriaId = e.categoriaId, fotoUrl = e.fotoUrl
             )
         }
@@ -256,6 +279,9 @@ class EventoFormViewModel @Inject constructor(private val repo: FinanzasReposito
                 put("consumos", if (it.compartido) "Nadie comió de «${it.descripcion}»: marca a quienes lo compartieron o quítalo." else "Nadie pidió «${it.descripcion}»: anota cuántos pidió cada uno o quítalo.")
             }
             if (e.propinaTipo != "ninguna" && e.propinaValor.toDoubleOrNull() == null) put("propina_valor", "Escribe la propina.")
+            if (e.cargosValor.isNotBlank() && !Formato.montoValido(e.cargosValor)) put("cargos_valor", "Revisa los cargos.")
+            if (e.promocionTipo == "todos" && !Formato.montoValido(e.promocionValor)) put("promocion_valor", "Escribe el monto de la promoción.")
+            if (e.reparto.promocion > e.reparto.subtotal + e.reparto.propina + e.reparto.cargos) put("promocion_valor", "La promoción no puede ser mayor que la cuenta.")
             if (e.pagaElHogar && e.origen != "ninguno" && e.categoriaId == null) put("categoria_personal_id", "Elige la categoría del gasto.")
         }
         if (errores.isNotEmpty()) { cambiar { it.copy(errores = errores, error = errores.values.first()) }; return }
@@ -263,7 +289,8 @@ class EventoFormViewModel @Inject constructor(private val repo: FinanzasReposito
         val body = EventoBody(
             nombre = e.nombre.trim(), fecha = e.fecha, lugar = e.lugar.trim().ifBlank { null },
             propinaTipo = e.propinaTipo, propinaValor = if (e.propinaTipo == "ninguna") null else e.propinaValor,
-            participantes = e.participantes.map { ParticipanteEventoBody(quien(it), it.festejado) },
+            cargosValor = e.cargosValor.ifBlank { "0" }, promocionTipo = e.promocionTipo, promocionValor = if (e.promocionTipo == "todos") e.promocionValor else null,
+            participantes = e.participantes.map { ParticipanteEventoBody(quien(it), it.festejado, if (e.promocionTipo == "personas") it.promocion.ifBlank { "0" } else null) },
             pagador = posicion.indexOf(e.pagador).coerceAtLeast(0),
             consumos = e.productos.map { c -> ConsumoEventoBody(c.descripcion.trim(), c.precio, c.compartido, posicion.map { c.cantidad(it) }) },
             origen = if (e.pagaElHogar) e.origen else null, categoriaId = if (e.pagaElHogar && e.origen != "ninguno") e.categoriaId else null,
@@ -327,7 +354,9 @@ fun EventoFormScreen(onListo: (Int) -> Unit, onVolver: () -> Unit, viewModel: Ev
             Row(Modifier.fillMaxWidth().padding(16.dp).imePadding(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Total ${Formato.dinero(reparto.total / 100.0)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Consumo ${Formato.dinero(reparto.subtotal / 100.0)} · Propina ${Formato.dinero(reparto.propina / 100.0)}", style = MaterialTheme.typography.bodySmall)
+                    Text("Consumo ${Formato.dinero(reparto.subtotal / 100.0)} · Propina ${Formato.dinero(reparto.propina / 100.0)}" +
+                        (if (reparto.cargos > 0) " · Cargos ${Formato.dinero(reparto.cargos / 100.0)}" else "") +
+                        (if (reparto.promocion > 0) " · Promoción −${Formato.dinero(reparto.promocion / 100.0)}" else ""), style = MaterialTheme.typography.bodySmall)
                 }
                 Button(onClick = { viewModel.guardar() }, enabled = !e.guardando && !e.cargando) {
                     if (e.guardando) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Guardar")
@@ -405,8 +434,10 @@ fun EventoFormScreen(onListo: (Int) -> Unit, onVolver: () -> Unit, viewModel: Ev
                         Resumen("Total", e.participantes.map { reparto.por[it.uid]?.consumo }, reparto.subtotal)
                         if (hayPropina) {
                             Resumen("Propina", e.participantes.map { reparto.por[it.uid]?.propina }, reparto.propina)
-                            Resumen("Con propina", e.participantes.map { reparto.por[it.uid]?.let { r -> r.consumo + r.propina } }, reparto.total)
+                            Resumen("Con propina", e.participantes.map { reparto.por[it.uid]?.let { r -> r.consumo + r.propina } }, reparto.subtotal + reparto.propina)
                         }
+                        if (reparto.cargos > 0) Resumen("Cargos", e.participantes.map { reparto.por[it.uid]?.cargos }, reparto.cargos)
+                        if (e.promocionTipo != "ninguna") Resumen("Promoción", e.participantes.map { reparto.por[it.uid]?.promocion?.let { v -> -v } }, -reparto.promocion)
                         if (hayFestejo) Resumen("Cumpleañero", e.participantes.map { p -> if (p.festejado) null else reparto.por[p.uid]?.festejo }, reparto.festejo)
                         Resumen("A pagar", e.participantes.map { p -> if (p.festejado) null else reparto.por[p.uid]?.total }, reparto.total, negrita = true)
                     }
@@ -419,6 +450,27 @@ fun EventoFormScreen(onListo: (Int) -> Unit, onVolver: () -> Unit, viewModel: Ev
                 if (hayPropina) OutlinedTextField(e.propinaValor, { v -> viewModel.cambiar { it.copy(propinaValor = v.replace(',', '.').filter { c -> c.isDigit() || c == '.' }) } },
                     label = { Text(if (e.propinaTipo == "porcentaje") "Porcentaje (%)" else "Monto ($)") }, singleLine = true, isError = e.errores["propina_valor"] != null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+            }
+
+            Seccion("Cargos (envío y servicio)") {
+                CampoMonto("Cargos", e.cargosValor, { v -> viewModel.cambiar { it.copy(cargosValor = v) } }, Modifier.fillMaxWidth())
+                Text("Ej. costo de envío y tasa de servicio de Uber Eats: se dividen en partes iguales entre todos.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            Seccion("Promoción") {
+                Desplegable("Promoción", listOf("ninguna" to "Sin promoción", "todos" to "Repartida entre todos", "personas" to "Solo a algunas personas"), e.promocionTipo,
+                    { v -> viewModel.cambiar { it.copy(promocionTipo = v) } })
+                when (e.promocionTipo) {
+                    "todos" -> {
+                        CampoMonto("Monto de la promoción", e.promocionValor, { v -> viewModel.cambiar { it.copy(promocionValor = v) } }, Modifier.fillMaxWidth())
+                        val pct = if (reparto.subtotal > 0 && reparto.promocion > 0) " (%.2f %%)".format(java.util.Locale.US, reparto.promocion * 100.0 / reparto.subtotal) else ""
+                        Text("Se reparte según lo que consumió cada uno: a todos se les descuenta el mismo porcentaje$pct de lo suyo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    "personas" -> e.participantes.forEach { p ->
+                        CampoMonto("Promoción de ${nombre(p)}", p.promocion, { v -> viewModel.participante(p.copy(promocion = v)) }, Modifier.fillMaxWidth())
+                    }
+                }
+                (e.errores["promocion_valor"] ?: e.errores.entries.firstOrNull { it.key.endsWith(".promocion") }?.value)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
 
             Seccion("Foto de la cuenta (opcional)") {
