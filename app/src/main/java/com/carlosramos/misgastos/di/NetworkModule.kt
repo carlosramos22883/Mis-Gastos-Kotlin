@@ -41,7 +41,8 @@ object NetworkModule {
     @Singleton
     fun provideLoggingInterceptor(): HttpLoggingInterceptor {
         return HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            // Solo en debug: en release no se escribe nada (el cuerpo y el token quedarían en el logcat del teléfono)
+            level = if (com.carlosramos.misgastos.BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BODY else HttpLoggingInterceptor.Level.NONE
         }
     }
 
