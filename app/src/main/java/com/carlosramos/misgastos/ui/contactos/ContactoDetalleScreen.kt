@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -229,6 +230,14 @@ class ContactoViewModel @Inject constructor(
         }
     }
 
+    /** Solo si no tiene historial; si lo tiene, el servidor pide desactivarlo (se avisa). */
+    fun eliminarContacto(alTerminar: () -> Unit) = viewModelScope.launch {
+        when (val r = repo.eliminarContacto(id)) {
+            is Resultado.Ok -> alTerminar()
+            is Resultado.Falla -> avisar(r.campos.values.firstOrNull() ?: r.mensaje)
+        }
+    }
+
     fun eliminarDeuda(d: Deuda) = viewModelScope.launch {
         when (val r = repo.eliminarDeuda(d.id)) {
             is Resultado.Ok -> { avisar("Deuda eliminada."); cargar() }
@@ -306,6 +315,7 @@ fun ContactoDetalleScreen(onVolver: () -> Unit, viewModel: ContactoViewModel = h
     val snackbar = remember { SnackbarHostState() }
     var borrarDeuda by remember { mutableStateOf<Deuda?>(null) }
     var borrarPago by remember { mutableStateOf<DeudaPago?>(null) }
+    var borrarContacto by remember { mutableStateOf(false) }
     LaunchedEffect(estado.mensaje) { estado.mensaje?.let { snackbar.showSnackbar(it); viewModel.mensajeVisto() } }
     val c = estado.contacto
     val miembros = estado.comunes?.miembros.orEmpty().associate { it.id to it.nombre.substringBefore(" ") }
@@ -322,7 +332,12 @@ fun ContactoDetalleScreen(onVolver: () -> Unit, viewModel: ContactoViewModel = h
             TopAppBar(
                 title = { Text(c?.nombreCompleto ?: "Nuevo contacto", maxLines = 1, overflow = TextOverflow.Ellipsis) }, windowInsets = WindowInsets(0),
                 navigationIcon = { IconButton(onClick = onVolver) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver") } },
-                actions = { if (c != null) IconButton(onClick = viewModel::editarContacto) { Icon(Icons.Default.Edit, contentDescription = "Editar contacto") } }
+                actions = {
+                    if (c != null) {
+                        IconButton(onClick = viewModel::editarContacto) { Icon(Icons.Default.Edit, contentDescription = "Editar contacto") }
+                        IconButton(onClick = { borrarContacto = true }) { Icon(Icons.Default.Delete, contentDescription = "Eliminar contacto") }
+                    }
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbar) }
@@ -491,6 +506,8 @@ fun ContactoDetalleScreen(onVolver: () -> Unit, viewModel: ContactoViewModel = h
         }
     }
 
+    if (borrarContacto) Confirmar("¿Eliminar este contacto?", "Solo se puede si no tiene deudas, préstamos, compromisos ni movimientos; si los tiene, desactívalo desde Editar.", "Eliminar",
+        { borrarContacto = false; viewModel.eliminarContacto(onVolver) }, { borrarContacto = false })
     borrarDeuda?.let { d ->
         Confirmar("¿Eliminar esta deuda?", "${d.descripcion} · ${Formato.dinero(d.monto)}. Si salió dinero, se revierte ese gasto.", "Eliminar",
             onConfirmar = { borrarDeuda = null; viewModel.eliminarDeuda(d) }, onCancelar = { borrarDeuda = null })

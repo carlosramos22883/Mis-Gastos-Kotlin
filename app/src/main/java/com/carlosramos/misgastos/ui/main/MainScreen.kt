@@ -244,6 +244,7 @@ fun MainScreen(onCerrarSesion: () -> Unit, viewModel: MainViewModel = hiltViewMo
             composable("lista-compra/{id}", arguments = conId) { com.carlosramos.misgastos.ui.compras.ListaCompraScreen(onVolver = { nav.popBackStack() }) }
             composable("perfil") { PerfilScreen(onListo = { nav.popBackStack() }, onVolver = { nav.popBackStack() }) }
             composable("categorias") { CategoriasScreen(onVolver = { nav.popBackStack() }) }
+            composable("hogar") { com.carlosramos.misgastos.ui.ajustes.HogarScreen(onVolver = { nav.popBackStack() }) }
             composable("proyecciones") { com.carlosramos.misgastos.ui.proyecciones.ProyeccionesScreen(onVolver = { nav.popBackStack() }) }
             composable("reportes") { com.carlosramos.misgastos.ui.reportes.ReportesScreen(onVolver = { nav.popBackStack() }, onAbrir = { nav.navigate(it) }) }
             composable("mas") { MasScreen(viewModel, salir, ir = { nav.navigate(it) }) }
@@ -267,7 +268,7 @@ private fun MasScreen(viewModel: MainViewModel, onCerrarSesion: () -> Unit, ir: 
                 TextButton(onClick = { ir("perfil") }) { Text("Mi perfil") }
             }
             c.hogar?.let { h ->
-                Seccion(h.nombre) {
+                Seccion(h.nombre, accion = { TextButton(onClick = { ir("hogar") }) { Text(if (h.esAdministrador) "Administrar" else "Ver") } }) {
                     FilaValor("Cierre de ciclo", "Día ${h.fechaCorteDia}")
                     h.miembros.forEach { m -> FilaValor(m.nombre, if (m.esAdministrador) "Administra" else "Miembro") }
                 }

@@ -80,6 +80,14 @@ class FinanzasRepository @Inject constructor(
 
     suspend fun dashboard() = llamar { api.dashboard() }.datos()
     suspend fun hogar() = llamar { api.hogar() }.datos()
+    suspend fun renombrarHogar(nombre: String) = llamar { api.renombrarHogar(com.carlosramos.misgastos.data.remote.dto.HogarNombreBody(nombre)) }.datos()
+    suspend fun topeHogar(tope: String) = llamarSinCuerpo { api.topeHogar(com.carlosramos.misgastos.data.remote.dto.TopeBody(tope)) }
+    suspend fun invitar(email: String) = llamarSinCuerpo { api.invitar(com.carlosramos.misgastos.data.remote.dto.InvitacionBody(email)) }
+    suspend fun cancelarInvitacion(id: Int) = llamarSinCuerpo { api.cancelarInvitacion(id) }
+    suspend fun aceptarInvitacion(id: Int) = llamar { api.aceptarInvitacion(id) }.datos()
+    suspend fun rechazarInvitacion(id: Int) = llamarSinCuerpo { api.rechazarInvitacion(id) }
+    suspend fun salirHogar() = llamar { api.salirHogar() }.datos()
+    suspend fun quitarMiembro(id: Int) = llamarSinCuerpo { api.quitarMiembro(id) }
     suspend fun categorias() = llamar { api.categorias() }.datos()
     suspend fun contactos(filtro: String? = null) = llamar { api.contactos(filtro) }.datos()
     suspend fun catalogos() = llamar { api.catalogos() }
@@ -212,6 +220,7 @@ class FinanzasRepository @Inject constructor(
     suspend fun guardarEvento(id: Int?, body: com.carlosramos.misgastos.data.remote.dto.EventoBody) =
         llamar { if (id == null) api.crearEvento(body) else api.editarEvento(id, body) }.datos()
     suspend fun eliminarEvento(id: Int) = llamarSinCuerpo { api.eliminarEvento(id) }
+    suspend fun eliminarContacto(id: Int) = llamarSinCuerpo { api.eliminarContacto(id) }
     /** Foto de la cuenta (JPEG ya reducido con Imagen.reducida). */
     suspend fun subirFotoEvento(id: Int, jpeg: ByteArray) =
         llamar { api.subirFotoEvento(id, okhttp3.MultipartBody.Part.createFormData("foto", "cuenta.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))) }.datos()

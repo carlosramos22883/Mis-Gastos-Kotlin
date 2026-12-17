@@ -67,6 +67,16 @@ interface FinanzasApi {
     @GET("hogar")
     suspend fun hogar(): Response<Envoltura<Hogar>>
 
+    // Hogar: renombrar, tope del ciclo, invitaciones, salir y quitar miembros
+    @PATCH("hogar") suspend fun renombrarHogar(@Body body: com.carlosramos.misgastos.data.remote.dto.HogarNombreBody): Response<Envoltura<Hogar>>
+    @PATCH("hogar/tope") suspend fun topeHogar(@Body body: com.carlosramos.misgastos.data.remote.dto.TopeBody): Response<Unit>
+    @POST("hogar/invitaciones") suspend fun invitar(@Body body: com.carlosramos.misgastos.data.remote.dto.InvitacionBody): Response<Unit>
+    @DELETE("hogar/invitaciones/{id}") suspend fun cancelarInvitacion(@Path("id") id: Int): Response<Unit>
+    @POST("hogar/invitaciones/{id}/aceptar") suspend fun aceptarInvitacion(@Path("id") id: Int): Response<Envoltura<Hogar>>
+    @POST("hogar/invitaciones/{id}/rechazar") suspend fun rechazarInvitacion(@Path("id") id: Int): Response<Unit>
+    @POST("hogar/salir") suspend fun salirHogar(): Response<Envoltura<Hogar>>
+    @DELETE("hogar/miembros/{id}") suspend fun quitarMiembro(@Path("id") id: Int): Response<Unit>
+
     @GET("categorias")
     suspend fun categorias(): Response<Envoltura<List<Categoria>>>
 
@@ -355,6 +365,8 @@ interface FinanzasApi {
     @POST("eventos") suspend fun crearEvento(@Body body: com.carlosramos.misgastos.data.remote.dto.EventoBody): Response<Envoltura<com.carlosramos.misgastos.data.remote.dto.Evento>>
     @PUT("eventos/{id}") suspend fun editarEvento(@Path("id") id: Int, @Body body: com.carlosramos.misgastos.data.remote.dto.EventoBody): Response<Envoltura<com.carlosramos.misgastos.data.remote.dto.Evento>>
     @DELETE("eventos/{id}") suspend fun eliminarEvento(@Path("id") id: Int): Response<Unit>
+    /** Solo un contacto sin historial (deudas, préstamos, compromisos o movimientos); si no, 422: desactivarlo. */
+    @DELETE("contactos/{id}") suspend fun eliminarContacto(@Path("id") id: Int): Response<Unit>
     @retrofit2.http.Streaming
     @GET("eventos/{id}/imagen") suspend fun imagenEvento(@Path("id") id: Int): Response<okhttp3.ResponseBody>
     @Multipart

@@ -390,8 +390,23 @@ data class Hogar(
     val nombre: String,
     @SerializedName("es_administrador") val esAdministrador: Boolean,
     @SerializedName("fecha_corte_dia") val fechaCorteDia: Int,
-    val miembros: List<Miembro>
+    val miembros: List<Miembro>,
+    /** Las que envió el hogar y siguen pendientes (solo quien administra puede cancelarlas). */
+    @SerializedName("invitaciones_enviadas") val invitacionesEnviadas: List<InvitacionEnviada> = emptyList(),
+    /** Las que recibió el usuario para unirse a otro hogar. */
+    @SerializedName("invitaciones_recibidas") val invitacionesRecibidas: List<InvitacionRecibida> = emptyList()
 )
+
+data class InvitacionEnviada(val id: Int, val email: String, val fecha: String)
+
+data class InvitacionRecibida(val id: Int, val hogar: String, @SerializedName("invitado_por") val invitadoPor: String?, val fecha: String)
+
+data class HogarNombreBody(val nombre: String)
+
+data class InvitacionBody(val email: String)
+
+/** Vacío = sin tope (se manda "": Gson omite los null). */
+data class TopeBody(@SerializedName("tope_gasto_ciclo") val tope: String)
 
 data class Miembro(
     val id: Int,

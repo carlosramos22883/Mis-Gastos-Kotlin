@@ -31,7 +31,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +68,7 @@ import com.carlosramos.misgastos.ui.common.FilaValor
 import com.carlosramos.misgastos.ui.common.Formato
 import com.carlosramos.misgastos.ui.common.Insignia
 import com.carlosramos.misgastos.ui.common.Seccion
+import com.carlosramos.misgastos.ui.common.CampoMonto
 import com.carlosramos.misgastos.ui.common.Semantica
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,7 +81,11 @@ data class InicioEstado(
     val refrescando: Boolean = false,
     val datos: Dashboard? = null,
     val miembros: Map<Int, String> = emptyMap(),
-    val error: String? = null
+    val error: String? = null,
+    /** Editando el tope del ciclo: el texto del monto (null = cerrado). */
+    val tope: String? = null,
+    val errorTope: String? = null,
+    val guardandoTope: Boolean = false
 )
 
 @HiltViewModel
@@ -94,6 +101,24 @@ class InicioViewModel @Inject constructor(private val repo: FinanzasRepository) 
         _estado.value = when (val r = repo.dashboard()) {
             is Resultado.Ok -> InicioEstado(cargando = false, datos = r.datos, miembros = miembros)
             is Resultado.Falla -> _estado.value.copy(cargando = false, refrescando = false, error = r.mensaje)
+        }
+    }
+
+    fun editarTope() {
+        val t = _estado.value.datos?.tope?.tope
+        _estado.value = _estado.value.copy(tope = t?.let { "%.2f".format(java.util.Locale.US, it) } ?: "", errorTope = null)
+    }
+    fun cambiarTope(t: String?) { _estado.value = _estado.value.copy(tope = t, errorTope = null) }
+
+    /** Vacío o 0 = sin tope (como la web). */
+    fun guardarTope() {
+        val t = _estado.value.tope ?: return
+        _estado.value = _estado.value.copy(guardandoTope = true)
+        viewModelScope.launch {
+            when (val r = repo.topeHogar(t.trim())) {
+                is Resultado.Ok -> { _estado.value = _estado.value.copy(tope = null, guardandoTope = false); cargar() }
+                is Resultado.Falla -> _estado.value = _estado.value.copy(guardandoTope = false, errorTope = r.campos["tope_gasto_ciclo"] ?: r.mensaje)
+            }
         }
     }
 }
@@ -129,7 +154,8 @@ fun InicioScreen(
                     )
                 }
                 item { Liquidez(d, onVerEfectivo) }
-                if (d.tope != null || !d.presupuestos.isNullOrEmpty()) item { GastoDelCiclo(d, onAbrirCompromiso, onVerEfectivo, onAbrirCuenta, onAbrirTarjeta) }
+                if (d.tope != null || !d.presupuestos.isNullOrEmpty()) item { GastoDelCiclo(d, onAbrirCompromiso, onVerEfectivo, onAbrirCuenta, onAbrirTarjeta, viewModel::editarTope) }
+                else item { TextButton(onClick = viewModel::editarTope) { Text("Ponerle un tope al gasto del ciclo") } }
                 d.prestamosCiclo?.takeIf { it.lista.isNotEmpty() }?.let { pc -> item { PrestamosDelCiclo(pc, onAbrirPrestamo) } }
                 // Solo si en el ciclo se sacó algo de una tarjeta (avance o pago de otra tarjeta)
                 d.avancesCiclo?.takeIf { it.total > 0 }?.let { av -> item { AvancesEntreTarjetas(av, onAbrirTarjeta) } }
@@ -195,6 +221,18 @@ fun InicioScreen(
                 item { Tarjetas(d, estado.miembros, onAbrirTarjeta) }
             }
         }
+    }
+    estado.tope?.let { t ->
+        AlertDialog(
+            onDismissRequest = { viewModel.cambiarTope(null) },
+            title = { Text("Tope del ciclo") },
+            text = {
+                CampoMonto("Tope del ciclo", t, viewModel::cambiarTope, error = estado.errorTope,
+                    apoyo = "Máximo de gasto por ciclo (sin las cuotas de préstamos). Vacío o 0 = sin tope.")
+            },
+            confirmButton = { TextButton(onClick = viewModel::guardarTope, enabled = !estado.guardandoTope) { Text("Guardar") } },
+            dismissButton = { TextButton(onClick = { viewModel.cambiarTope(null) }) { Text("Cancelar") } }
+        )
     }
 }
 
@@ -307,7 +345,7 @@ private fun GastosPorCategoria(d: Dashboard) {
 
 /** Termómetro del ciclo: el tope de gasto y cada presupuesto (súper, gasolina…). Ámbar al 80 %, rojo al pasarse. */
 @Composable
-private fun GastoDelCiclo(d: Dashboard, onAbrirCompromiso: (Int) -> Unit, onVerEfectivo: () -> Unit, onAbrirCuenta: (Int) -> Unit, onAbrirTarjeta: (Int) -> Unit) {
+private fun GastoDelCiclo(d: Dashboard, onAbrirCompromiso: (Int) -> Unit, onVerEfectivo: () -> Unit, onAbrirCuenta: (Int) -> Unit, onAbrirTarjeta: (Int) -> Unit, onEditarTope: () -> Unit) {
     val colorBarra = @Composable { usado: Double, monto: Double ->
         when { usado > monto -> MaterialTheme.colorScheme.error; usado >= monto * 0.8 -> Semantica.aviso; else -> Semantica.ingreso }
     }
@@ -316,7 +354,7 @@ private fun GastoDelCiclo(d: Dashboard, onAbrirCompromiso: (Int) -> Unit, onVerE
             Box(Modifier.fillMaxHeight().fillMaxWidth(if (monto > 0) (usado / monto).toFloat().coerceIn(0.02f, 1f) else 0f).clip(RoundedCornerShape(alto.dp)).background(colorBarra(usado, monto)))
         }
     }
-    Seccion("Gasto del ciclo") {
+    Seccion("Gasto del ciclo", accion = { TextButton(onClick = onEditarTope) { Text(if (d.tope != null) "Cambiar tope" else "Ponerle un tope") } }) {
         d.tope?.let { t ->
             Row {
                 Text("Llevas ${Formato.dinero(t.gastado)}" + (if (t.comprometido > 0) " + ${Formato.dinero(t.comprometido)} por pagar" else "") + " de ${Formato.dinero(t.tope)}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
