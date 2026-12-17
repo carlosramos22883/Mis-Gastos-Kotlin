@@ -236,6 +236,9 @@ interface FinanzasApi {
 
     @GET("proyecciones")
     suspend fun proyecciones(@Query("ver") ver: String?): Response<Envoltura<com.carlosramos.misgastos.data.remote.dto.ProyeccionDeudas>>
+    @POST("proyecciones") suspend fun crearEscenario(@Body body: com.carlosramos.misgastos.data.remote.dto.EscenarioBody): Response<Envoltura<com.carlosramos.misgastos.data.remote.dto.EscenarioMini>>
+    @PUT("proyecciones/{id}") suspend fun editarEscenario(@Path("id") id: Int, @Body body: com.carlosramos.misgastos.data.remote.dto.EscenarioBody): Response<Envoltura<com.carlosramos.misgastos.data.remote.dto.EscenarioMini>>
+    @DELETE("proyecciones/{id}") suspend fun eliminarEscenario(@Path("id") id: Int): Response<Unit>
 
     @GET("reportes/ejecucion")
     suspend fun reporteEjecucion(@QueryMap periodo: Map<String, String>): Response<com.carlosramos.misgastos.data.remote.dto.RespuestaReporte<com.carlosramos.misgastos.data.remote.dto.Ejecucion>>

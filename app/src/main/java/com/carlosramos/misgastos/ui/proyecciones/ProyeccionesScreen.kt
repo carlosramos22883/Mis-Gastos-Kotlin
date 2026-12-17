@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,11 +19,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,19 +76,21 @@ import kotlinx.coroutines.launch
 /** Escenarios que se comparan a la vez con "Si sigo igual" (igual que la web). */
 private const val MAX_COMPARAR = 3
 
-data class ProyeccionesEstado(val cargando: Boolean = true, val error: String? = null, val datos: ProyeccionDeudas? = null)
+data class ProyeccionesEstado(val cargando: Boolean = true, val error: String? = null, val datos: ProyeccionDeudas? = null, val mensaje: String? = null)
 
 @HiltViewModel
 class ProyeccionesViewModel @Inject constructor(private val repo: FinanzasRepository) : ViewModel() {
     private val _estado = MutableStateFlow(ProyeccionesEstado())
     val estado = _estado.asStateFlow()
+    private val _form = MutableStateFlow<FormEscenario?>(null)
+    val form = _form.asStateFlow()
 
     init { cargar(null) }
 
     fun cargar(ver: List<Int>?) = viewModelScope.launch {
         _estado.value = _estado.value.copy(cargando = _estado.value.datos == null, error = null)
         _estado.value = when (val r = repo.proyecciones(ver)) {
-            is Resultado.Ok -> ProyeccionesEstado(cargando = false, datos = r.datos)
+            is Resultado.Ok -> ProyeccionesEstado(cargando = false, datos = r.datos, mensaje = _estado.value.mensaje)
             is Resultado.Falla -> _estado.value.copy(cargando = false, error = r.mensaje)
         }
     }
@@ -93,6 +99,43 @@ class ProyeccionesViewModel @Inject constructor(private val repo: FinanzasReposi
     fun alternar(id: Int) {
         val actual = _estado.value.datos?.ver.orEmpty()
         cargar(if (id in actual) actual - id else (actual + id).takeLast(MAX_COMPARAR))
+    }
+
+    fun mensajeVisto() { _estado.value = _estado.value.copy(mensaje = null) }
+    fun nuevo() { _estado.value.datos?.let { _form.value = FormEscenario.nuevo(it.base.mesInicio) } }
+    fun editar(e: com.carlosramos.misgastos.data.remote.dto.EscenarioMini) { _estado.value.datos?.let { _form.value = FormEscenario.de(e, it.base.mesInicio) } }
+    fun cambiar(f: FormEscenario) { _form.value = f }
+    fun cerrar() { _form.value = null }
+
+    fun guardar() {
+        val f = _form.value ?: return
+        val errores = f.revisar()
+        if (errores.isNotEmpty()) { _form.value = f.copy(errores = errores); return }
+        _form.value = f.copy(guardando = true, errores = emptyMap(), error = null)
+        viewModelScope.launch {
+            when (val r = repo.guardarEscenario(f.id, f.body())) {
+                is Resultado.Ok -> {
+                    _form.value = null
+                    _estado.value = _estado.value.copy(mensaje = if (f.id == null) "Escenario guardado." else "Escenario actualizado.")
+                    // El nuevo entra a la comparación
+                    val ver = _estado.value.datos?.ver.orEmpty()
+                    cargar(if (r.datos.id in ver) ver else (ver + r.datos.id).takeLast(MAX_COMPARAR))
+                }
+                is Resultado.Falla -> _form.value = f.copy(guardando = false, errores = r.campos, error = r.mensaje)
+            }
+        }
+    }
+
+    fun eliminar() {
+        val f = _form.value ?: return
+        val id = f.id ?: return
+        _form.value = f.copy(guardando = true, error = null)
+        viewModelScope.launch {
+            when (val r = repo.eliminarEscenario(id)) {
+                is Resultado.Ok -> { _form.value = null; _estado.value = _estado.value.copy(mensaje = "Escenario eliminado."); cargar(_estado.value.datos?.ver.orEmpty() - id) }
+                is Resultado.Falla -> _form.value = f.copy(guardando = false, error = r.mensaje)
+            }
+        }
     }
 }
 
@@ -112,13 +155,18 @@ private fun colorSerie(i: Int): Color {
 @Composable
 fun ProyeccionesScreen(onVolver: () -> Unit, viewModel: ProyeccionesViewModel = hiltViewModel()) {
     val estado by viewModel.estado.collectAsStateWithLifecycle()
+    val form by viewModel.form.collectAsStateWithLifecycle()
+    val aviso = remember { SnackbarHostState() }
+    LaunchedEffect(estado.mensaje) { estado.mensaje?.let { aviso.showSnackbar(it); viewModel.mensajeVisto() } }
     val d = estado.datos
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(title = { Text("Proyecciones") }, windowInsets = WindowInsets(0),
-                navigationIcon = { IconButton(onClick = onVolver) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver") } })
-        }
+                navigationIcon = { IconButton(onClick = onVolver) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver") } },
+                actions = { if (d != null) IconButton(onClick = viewModel::nuevo) { Icon(Icons.Default.Add, contentDescription = "Nuevo escenario") } })
+        },
+        snackbarHost = { SnackbarHost(aviso) }
     ) { relleno ->
         when {
             estado.cargando -> Cargando(Modifier.padding(relleno))
@@ -143,13 +191,18 @@ fun ProyeccionesScreen(onVolver: () -> Unit, viewModel: ProyeccionesViewModel = 
                 }
                 item {
                     Seccion("Comparar con «Si sigo igual»") {
-                        if (d.escenarios.isEmpty()) Text("Aún no tienes escenarios. Créalos en la web, en Proyecciones.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (d.escenarios.isEmpty()) Text("Aún no tienes escenarios: arma uno con «Nuevo escenario» (un préstamo, vender algo, un ingreso extra…).", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         else {
-                            Text("Elige hasta $MAX_COMPARAR. Los escenarios se crean y editan en la web.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                d.escenarios.forEach { e -> FilterChip(selected = e.id in d.ver, onClick = { viewModel.alternar(e.id) }, label = { Text(e.nombre) }) }
+                            Text("Elige hasta $MAX_COMPARAR. Toca el lápiz para editar uno.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            d.escenarios.forEach { e ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(checked = e.id in d.ver, onCheckedChange = { viewModel.alternar(e.id) })
+                                    Text(e.nombre, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                    IconButton(onClick = { viewModel.editar(e) }) { Icon(Icons.Default.Edit, contentDescription = "Editar ${e.nombre}") }
+                                }
                             }
                         }
+                        TextButton(onClick = viewModel::nuevo) { Text("Nuevo escenario") }
                     }
                 }
                 items(d.comparacion.size) { i -> TarjetaEscenario(d.comparacion[i], colorSerie(i)) }
@@ -178,6 +231,9 @@ fun ProyeccionesScreen(onVolver: () -> Unit, viewModel: ProyeccionesViewModel = 
                 }
             }
         }
+    }
+    form?.let { f ->
+        d?.let { HojaEscenario(f, it.base.mesInicio, it.base.deudas, viewModel::cambiar, viewModel::guardar, viewModel::eliminar, viewModel::cerrar) }
     }
 }
 

@@ -209,6 +209,9 @@ class FinanzasRepository @Inject constructor(
 
     /** ver = null: los escenarios más recientes; lista vacía: solo "Si sigo igual". */
     suspend fun proyecciones(ver: List<Int>?) = llamar { api.proyecciones(ver?.joinToString(",")) }.datos()
+    suspend fun guardarEscenario(id: Int?, body: com.carlosramos.misgastos.data.remote.dto.EscenarioBody) =
+        llamar { if (id == null) api.crearEscenario(body) else api.editarEscenario(id, body) }.datos()
+    suspend fun eliminarEscenario(id: Int) = llamarSinCuerpo { api.eliminarEscenario(id) }
     suspend fun reporteEjecucion(periodo: Map<String, String>) = llamar { api.reporteEjecucion(periodo) }
     suspend fun reporteGastos(periodo: Map<String, String>) = llamar { api.reporteGastos(periodo) }
     suspend fun reportePrestamos() = llamar { api.reportePrestamos() }

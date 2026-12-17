@@ -28,8 +28,55 @@ data class GruposDeuda(val tarjetas: String, val bancos: String, val personas: S
 
 data class DeudaProyeccion(val clave: String, val tipo: String, val nombre: String, val saldo: String, val tasa: String, val hipoteca: Boolean)
 
-/** Escenario guardado (se arma en la web); aquí solo se elige para comparar. */
-data class EscenarioMini(val id: Int, val nombre: String)
+/** Escenario guardado: se elige para comparar y se puede editar (sus [datos]). */
+data class EscenarioMini(val id: Int, val nombre: String, val datos: DatosEscenario? = null)
+
+/** Configuración guardada de un escenario (como la arma la web). */
+data class DatosEscenario(
+    @SerializedName("modo_tarjetas") val modoTarjetas: String? = null,
+    @SerializedName("perdida_rotar") val perdidaRotar: Double? = null,
+    val sobrante: String? = null,
+    val orden: String? = null,
+    val prioridad: List<String>? = null,
+    val meta: MetaEscenario? = null,
+    val palancas: List<Palanca>? = null
+)
+
+data class MetaEscenario(val que: String, val mes: String)
+
+/**
+ * Lo que cambia frente a «Si sigo igual». Campos según el tipo:
+ * prestamo (mes, monto, tasa, plazo, comision?, cuota?, destino?), venta (mes, monto, descripcion?, destino?),
+ * gasto / ingreso (desde, hasta?, monto, descripcion?), unico (mes, monto ±, descripcion?),
+ * pagar (mes, deuda, monto? = toda), cuotas (mes, deuda, plazo, tasa?, comision?). Claves de deuda "tarjeta:ID" / "prestamo:ID".
+ */
+data class Palanca(
+    val tipo: String,
+    val descripcion: String? = null,
+    val mes: String? = null,
+    val desde: String? = null,
+    val hasta: String? = null,
+    val monto: Double? = null,
+    val tasa: Double? = null,
+    val plazo: Int? = null,
+    val comision: Double? = null,
+    val cuota: Double? = null,
+    val destino: List<String>? = null,
+    val deuda: String? = null
+)
+
+/** Guardar un escenario (POST / PUT proyecciones). */
+data class EscenarioBody(
+    val nombre: String,
+    @SerializedName("modo_tarjetas") val modoTarjetas: String,
+    @SerializedName("perdida_rotar") val perdidaRotar: Double?,
+    val sobrante: String,
+    val orden: String,
+    val prioridad: List<String>,
+    @SerializedName("meta_que") val metaQue: String?,
+    @SerializedName("meta_mes") val metaMes: String?,
+    val palancas: List<Palanca>
+)
 
 data class ComparacionEscenario(
     /** null = "Si sigo igual" */
